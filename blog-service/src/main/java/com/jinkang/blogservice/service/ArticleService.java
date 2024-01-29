@@ -1,0 +1,73 @@
+package com.jinkang.blogservice.service;
+
+import com.jinkang.blogservice.config.page.PageResult;
+import com.jinkang.blogservice.model.ArticleModel;
+import com.jinkang.blogservice.query.ArticleQuery;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * author: Jinking
+ * create: 2024-01-10
+ */
+public interface ArticleService {
+
+    /**
+     * 初始化数据
+     */
+    void init();
+
+    /**
+     * 获取所有的文章（分页）
+     *
+     * @return
+     */
+    PageResult<ArticleModel> getArticlePage(ArticleQuery articleQuery);
+
+    /**
+     * 新建文章
+     *
+     * @param articleBO
+     * @return
+     */
+    void saveOrUpdateArticle(ArticleQuery articleBO);
+
+    /**
+     * 修改文章
+     *
+     * @param articleBO
+     * @return
+     */
+    void updateArticle(ArticleQuery articleBO);
+
+    /**
+     * 删除文章
+     *
+     * @param articleId
+     */
+    void deleteArticle(Integer articleId);
+
+    /**
+     * 根据文章id查找文章
+     *
+     * @param articleId
+     * @return
+     */
+    ArticleModel findById(Integer articleId);
+
+    /**
+     * 文件上传
+     */
+    String uploadFile(MultipartFile file);
+
+
+    /**
+     * 最近7天发文数量
+     *
+     * @return
+     */
+    List<Map<String, Integer>> getArticleInLastWeek();
+
+}

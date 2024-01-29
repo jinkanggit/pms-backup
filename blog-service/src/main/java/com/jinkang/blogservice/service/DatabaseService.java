@@ -1,0 +1,19 @@
+package com.jinkang.blogservice.service;
+
+import com.jinkang.blogservice.config.page.PageResult;
+import com.jinkang.blogservice.model.DatabaseBackupModel;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+
+@Service
+public interface DatabaseService {
+
+    /**
+     * 备份数据库
+     */
+    boolean backupMySQLDatabase();
+
+    PageResult<DatabaseBackupModel> getBackupPage(PageRequest pageRequest);
+
+    boolean deleteDbBackup(String sqlFileName);
+}
