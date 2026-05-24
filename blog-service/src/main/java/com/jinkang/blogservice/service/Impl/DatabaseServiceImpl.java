@@ -2,35 +2,32 @@ package com.jinkang.blogservice.service.Impl;
 
 import com.jinkang.blogservice.config.page.PageResult;
 import com.jinkang.blogservice.entity.DatabaseBackup;
-import com.jinkang.blogservice.entity.QDatabaseBackup;
 import com.jinkang.blogservice.model.DatabaseBackupModel;
 import com.jinkang.blogservice.repository.DatabaseBackupRepository;
 import com.jinkang.blogservice.service.DatabaseService;
 import com.jinkang.blogservice.util.PageUtil;
-import com.querydsl.jpa.impl.JPAQueryFactory;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
-import javax.persistence.EntityManager;
-import javax.persistence.PersistenceContext;
-import javax.sql.DataSource;
 import javax.transaction.Transactional;
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.sql.Connection;
-import java.sql.SQLException;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
-@Slf4j
 public class DatabaseServiceImpl implements DatabaseService {
+
+    private static final Logger log = LoggerFactory.getLogger(DatabaseServiceImpl.class);
 
     @Value("${spring.datasource.url}")
     private String databaseUrl;
@@ -39,114 +36,274 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Value("${spring.datasource.password}")
     private String password;
 
-    @PersistenceContext
-    private EntityManager entityManager;
-
     @Resource
     private DatabaseBackupRepository databaseBackupRepository;
 
-    @Resource
-    private DataSource dataSource;
+    private StringBuilder backupLogBuilder = new StringBuilder();
 
     @Override
     @Transactional
     public boolean backupMySQLDatabase() {
+        backupLogBuilder = new StringBuilder();
+        appendLog("========== 开始执行数据库备份 ==========");
+        
         boolean result = false;
         try {
-            String backupPath = getDataTimeStr() + "_backup_file.sql";
-            // 构建备份命令
-            String command = String.format("mysqldump -u %s -p%s %s -r %s",
-                    user, password, databaseUrl, backupPath);
+            String databaseName = extractDatabaseName(databaseUrl);
+            if (databaseName == null) {
+                appendLog("[步骤1失败] 无法从URL中提取数据库名: " + databaseUrl);
+                saveLogToFile(getDataTimeStr());
+                return false;
+            }
+            appendLog("[步骤1成功] 提取到数据库名: " + databaseName);
 
-            // 执行备份命令
-            ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
-            Process process = processBuilder.start();
-
-            // 等待备份完成
-            int exitCode = process.waitFor();
-            if (exitCode == 0) {
-                result = true;
-                
-                DatabaseBackup backup = new DatabaseBackup();
-                backup.setSqlFileName(backupPath);
-                backup.setSaveAddr(""); //todo 预留保存值OSS的地址
-                databaseBackupRepository.save(backup);
-                log.info("Backup completed successfully.");
+            String backupDir = "./backup";
+            Path backupPath = Paths.get(backupDir);
+            if (!Files.exists(backupPath)) {
+                appendLog("备份目录不存在，正在创建: " + backupDir);
+                Files.createDirectories(backupPath);
+                appendLog("备份目录创建成功: " + backupDir);
             } else {
-                log.error("Backup failed. Exit code: " + exitCode);
-                printStream(process.getErrorStream());
+                appendLog("备份目录已存在: " + backupDir);
             }
 
-        } catch (IOException | InterruptedException e) {
-            e.printStackTrace();
+            String timeStr = getDataTimeStr();
+            String backupFileName = timeStr + "_backup_file.sql";
+            String fullBackupPath = backupDir + "/" + backupFileName;
+            appendLog("[步骤3成功] 备份文件路径: " + fullBackupPath);
+
+            String mysqldumpPath = findMysqldumpPath();
+            if (mysqldumpPath == null) {
+                appendLog("[步骤4失败] 未找到mysqldump命令");
+                saveLogToFile(timeStr);
+                return false;
+            }
+            appendLog("[步骤4成功] 找到mysqldump: " + mysqldumpPath);
+
+            String command = String.format("%s -u%s -p%s %s -r %s",
+                    mysqldumpPath, user, password, databaseName, fullBackupPath);
+            appendLog("[步骤5成功] 备份命令: " + command);
+
+            ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
+            processBuilder.redirectErrorStream(true);
+            Process process = processBuilder.start();
+
+            String output = readStream(process.getInputStream());
+            if (!output.isEmpty()) {
+                appendLog("命令输出内容:\n" + output);
+            } else {
+                appendLog("命令无输出（通常表示执行成功）");
+            }
+
+            int exitCode = process.waitFor();
+            appendLog("[步骤8完成] 命令退出码: " + exitCode);
+
+            if (exitCode == 0) {
+                File backupFile = new File(fullBackupPath);
+                if (backupFile.exists()) {
+                    long fileSize = backupFile.length();
+                    appendLog("备份文件已生成: " + fullBackupPath);
+                    appendLog("备份文件大小: " + fileSize + " 字节");
+
+                    if (fileSize > 0) {
+                        result = true;
+                        
+                        DatabaseBackup backup = new DatabaseBackup();
+                        backup.setSqlFileName(backupFileName);
+                        backup.setSaveAddr(fullBackupPath);
+                        databaseBackupRepository.save(backup);
+                        appendLog("[步骤10成功] 备份记录已保存到数据库");
+                        
+                        appendLog("========== 数据库备份成功 ==========");
+                    } else {
+                        appendLog("[步骤9失败] 备份文件为空");
+                    }
+                } else {
+                    appendLog("[步骤9失败] 备份文件未生成: " + fullBackupPath);
+                }
+            } else {
+                appendLog("[步骤9失败] 备份命令执行失败，退出码: " + exitCode);
+                if (!output.isEmpty()) {
+                    appendLog("错误输出:\n" + output);
+                }
+            }
+
+        } catch (IOException e) {
+            appendLog("========== 数据库备份异常 - IOException ==========");
+            appendLog("异常信息: " + e.getMessage());
+        } catch (InterruptedException e) {
+            appendLog("========== 数据库备份异常 - InterruptedException ==========");
+            appendLog("备份进程被中断");
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            appendLog("========== 数据库备份异常 - 未知异常 ==========");
+            appendLog("异常类型: " + e.getClass().getName());
+            appendLog("异常信息: " + e.getMessage());
         }
+        
+        if (!result) {
+            appendLog("========== 数据库备份失败 ==========");
+        }
+        
+        saveLogToFile(getDataTimeStr());
+        
         return result;
     }
 
     @Override
     public PageResult<DatabaseBackupModel> getBackupPage(PageRequest pageRequest) {
-        JPAQueryFactory queryFactory = new JPAQueryFactory(entityManager);
-        QDatabaseBackup qDatabaseBackup = QDatabaseBackup.databaseBackup;
-
-        List<DatabaseBackup> query = queryFactory.selectFrom(qDatabaseBackup)
-                .limit(pageRequest.getPageSize())
-                .offset(PageUtil.getOffset(pageRequest.getPageNumber(), pageRequest.getPageSize()))
-                .orderBy(qDatabaseBackup.updateTime.desc()).fetch();
-        long total = queryFactory.selectFrom(qDatabaseBackup).fetchCount();
-
+        List<DatabaseBackup> allBackups = databaseBackupRepository.findAll();
+        List<DatabaseBackup> query = new ArrayList<>();
+        int offset = PageUtil.getOffset((int) pageRequest.getPageNumber(), (int) pageRequest.getPageSize()).intValue();
+        int limit = pageRequest.getPageSize();
+        
+        for (int i = offset; i < Math.min(offset + limit, allBackups.size()); i++) {
+            query.add(allBackups.get(i));
+        }
+        
+        long total = allBackups.size();
         return new PageResult(query, pageRequest, total);
     }
 
     @Override
     @Transactional
     public boolean deleteDbBackup(String sqlFileName) {
+        log.info("========== 开始删除数据库备份 ==========");
+        log.info("待删除的备份文件名: {}", sqlFileName);
         boolean result = true;
         try {
-            databaseBackupRepository.deleteById(sqlFileName);
-            // todo 删除OSS里面的文件
+            DatabaseBackup backup = databaseBackupRepository.findById(sqlFileName).orElse(null);
+            if (backup != null) {
+                String filePath = backup.getSaveAddr();
+                if (filePath != null && !filePath.isEmpty()) {
+                    File file = new File(filePath);
+                    if (file.exists()) {
+                        file.delete();
+                    }
+                }
+                
+                String logFileName = sqlFileName.replace("_backup_file.sql", "_backup_log.txt");
+                String logFilePath = "./backup/" + logFileName;
+                File logFile = new File(logFilePath);
+                if (logFile.exists()) {
+                    logFile.delete();
+                }
+                
+                databaseBackupRepository.deleteById(sqlFileName);
+            }
+            log.info("========== 删除数据库备份成功 ==========");
         } catch (Exception e) {
             result = false;
-            log.error("数据库备份记录删除失败!", e);
+            log.error("========== 删除数据库备份失败 ==========");
+            log.error("异常信息: {}", e.getMessage());
         }
-
         return result;
     }
 
-    private static void printStream(InputStream inputStream) throws IOException {
+    @Override
+    public String getBackupLog(String sqlFileName) {
+        String logFileName = sqlFileName.replace("_backup_file.sql", "_backup_log.txt");
+        String logFilePath = "./backup/" + logFileName;
+        File logFile = new File(logFilePath);
+        
+        if (!logFile.exists()) {
+            log.warn("日志文件不存在: {}", logFilePath);
+            return "日志文件不存在";
+        }
+        
+        try {
+            return new String(Files.readAllBytes(Paths.get(logFilePath)), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.error("读取日志文件失败: {}", e.getMessage());
+            return "读取日志失败: " + e.getMessage();
+        }
+    }
+
+    private void appendLog(String message) {
+        backupLogBuilder.append(message).append("\n");
+        log.info(message);
+    }
+
+    private void saveLogToFile(String timeStr) {
+        String logFileName = timeStr + "_backup_log.txt";
+        String logFilePath = "./backup/" + logFileName;
+        
+        try (BufferedWriter writer = new BufferedWriter(
+                new OutputStreamWriter(new FileOutputStream(logFilePath), StandardCharsets.UTF_8))) {
+            writer.write(backupLogBuilder.toString());
+            log.info("备份日志已保存: {}", logFilePath);
+        } catch (IOException e) {
+            log.error("保存备份日志失败: {}", e.getMessage());
+        }
+    }
+
+    private String extractDatabaseName(String jdbcUrl) {
+        if (jdbcUrl == null) {
+            return null;
+        }
+        if (!jdbcUrl.startsWith("jdbc:mysql:")) {
+            return null;
+        }
+        
+        String[] parts = jdbcUrl.split("/");
+        if (parts.length >= 4) {
+            String dbPart = parts[3];
+            if (dbPart.contains("?")) {
+                dbPart = dbPart.substring(0, dbPart.indexOf("?"));
+            }
+            return dbPart;
+        }
+        return null;
+    }
+
+    private String findMysqldumpPath() {
+        String[] possiblePaths = {
+            "/usr/local/mysql/bin/mysqldump",
+            "/usr/bin/mysqldump",
+            "/usr/local/bin/mysqldump",
+            "/opt/homebrew/bin/mysqldump",
+            "mysqldump"
+        };
+
+        for (String path : possiblePaths) {
+            if (path.equals("mysqldump")) {
+                try {
+                    ProcessBuilder pb = new ProcessBuilder("bash", "-c", "which mysqldump");
+                    Process p = pb.start();
+                    int exitCode = p.waitFor();
+                    if (exitCode == 0) {
+                        String output = readStream(p.getInputStream()).trim();
+                        if (!output.isEmpty()) {
+                            return output;
+                        }
+                    }
+                } catch (Exception e) {
+                    continue;
+                }
+            } else {
+                File file = new File(path);
+                if (file.exists() && file.canExecute()) {
+                    return path;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String readStream(InputStream inputStream) throws IOException {
+        StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                log.error(line);
+                sb.append(line).append("\n");
             }
         }
+        return sb.toString();
     }
 
     private String getDataTimeStr() {
-        // 获取当前时间
         LocalDateTime now = LocalDateTime.now();
-        // 定义时间格式
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH_mm_ss");
-        // 格式化时间为字符串
         return now.format(formatter);
-    }
-
-    private void printDataSourceInfo() {
-        try (Connection connection = dataSource.getConnection()) {
-            // 获取数据库连接信息
-            String url = connection.getMetaData().getURL();
-            String username = connection.getMetaData().getUserName();
-
-            // 解析数据库连接 URL，获取 host、port 等信息
-            // 注意：实际解析过程可能因数据库类型而异，以下示例基于常见的 MySQL 数据库连接 URL
-            String[] urlParts = url.split(":");
-            String host = urlParts[2].substring(2); // assuming the URL is in the form jdbc:mysql://host:port/dbname
-
-            System.out.println("Database URL: " + url);
-            System.out.println("Username: " + username);
-            System.out.println("Host: " + host);
-            // 可以继续获取 port 等信息
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
     }
 }

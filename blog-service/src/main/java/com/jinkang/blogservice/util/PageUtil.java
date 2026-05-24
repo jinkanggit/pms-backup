@@ -18,6 +18,7 @@ public class PageUtil {
 //        return pageResult;
 //    }
     public static Long getOffset(Integer pageNum, Integer pageSize) {
-        return (long) (pageNum - 1) * pageSize;
+        // pageNum is 0-indexed (from Spring Data's PageRequest), so just multiply
+        return (long) pageNum * pageSize;
     }
 }

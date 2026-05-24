@@ -12,6 +12,7 @@ import com.jinkang.blogservice.config.page.PageBase;
 import com.jinkang.blogservice.util.JsonResult;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -59,6 +60,32 @@ public class CategoryController {
     public JsonResult<Object> getCategoryByName(@RequestBody @Valid CategoryQuery bo) {
         List<Category> categoriesByName = categoryService.getCategoriesByName(bo);
         return JsonResult.success(categoriesByName);
+    }
+
+    /**
+     * 获取所有分类列表
+     *
+     * @return
+     */
+    @ApiOperation(value = "获取所有分类列表")
+    @GetMapping("/findAllCategory")
+    @OperationLogSys(desc = "获取所有分类列表", operationType = OperationType.SELECT)
+    public JsonResult<Object> findAllCategory() {
+        List<Category> categories = categoryService.findAllCategory();
+        return JsonResult.success(categories);
+    }
+
+    /**
+     * 获取分类树形结构
+     *
+     * @return
+     */
+    @ApiOperation(value = "获取分类树形结构")
+    @GetMapping("/getCategoryTree")
+    @OperationLogSys(desc = "获取分类树形结构", operationType = OperationType.SELECT)
+    public JsonResult<Object> getCategoryTree() {
+        Object tree = categoryService.getCategoryTree();
+        return JsonResult.success(tree);
     }
 
     /**

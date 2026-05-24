@@ -63,8 +63,6 @@ public class NoticeController {
     @ApiOperation(value = "添加公告")
     @PostMapping("/create")
     public JsonResult<Object> categoryCreate(@RequestBody @Valid NoticeModel notice) {
-        String userName = (String) SecurityUtils.getSubject().getPrincipal();
-        notice.setCreateBy(userName);
         Notice resultNotice = noticeService.saveNotice(notice);
         if (resultNotice == null) {
             return JsonResult.error("添加公告失败");

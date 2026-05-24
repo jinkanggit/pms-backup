@@ -1,20 +1,21 @@
 package com.jinkang.blogservice.model;
 
-import com.jinkang.blogservice.entity.AuditingEntity;
-import com.jinkang.blogservice.enumerate.NoticeTypeEnum;
 import lombok.Data;
 
-/**
- * 通知公告
- */
+import java.time.LocalDateTime;
 
+/**
+ * 公告实体类
+ *
+ * @author: KingKang
+ **/
 @Data
-public class NoticeModel extends AuditingEntity {
+public class NoticeModel {
 
     /**
-     * 主键
+     * 公告id
      */
-    private int noticeId;
+    private Integer noticeId;
 
     /**
      * 公告标题
@@ -22,14 +23,14 @@ public class NoticeModel extends AuditingEntity {
     private String noticeTitle;
 
     /**
-     * 公告类型，默认0, 0-公告, 1-通知, 2-提醒
+     * 公告类型: 0-公告, 1-通知, 2-提醒
      */
-    private NoticeTypeEnum noticeType;
+    private Integer noticeType;
 
     /**
-     * 状态，默认0, 0-正常, 1-关闭
+     * 公告状态
      */
-    private int status;
+    private Integer status;
 
     /**
      * 公告内容
@@ -37,8 +38,18 @@ public class NoticeModel extends AuditingEntity {
     private String noticeContent;
 
     /**
-     * 创建者
+     * 创建人
      */
     private String createBy;
+
+    /**
+     * 创建时间
+     */
+    private LocalDateTime createTime;
+
+    /**
+     * 更新时间
+     */
+    private LocalDateTime updateTime;
 
 }

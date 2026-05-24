@@ -1,0 +1,14 @@
+========== 开始执行数据库备份 ==========
+[步骤1成功] 提取到数据库名: personal_blog
+备份目录已存在: ./backup
+[步骤3成功] 备份文件路径: ./backup/2026-05-23_22_41_53_backup_file.sql
+[步骤4成功] 找到mysqldump: /usr/local/mysql/bin/mysqldump
+[步骤5成功] 备份命令: /usr/local/mysql/bin/mysqldump -uroot -pAdmin123 personal_blog -r ./backup/2026-05-23_22_41_53_backup_file.sql
+命令输出内容:
+mysqldump: [Warning] Using a password on the command line interface can be insecure.
+
+[步骤8完成] 命令退出码: 0
+备份文件已生成: ./backup/2026-05-23_22_41_53_backup_file.sql
+备份文件大小: 70857 字节
+[步骤10成功] 备份记录已保存到数据库
+========== 数据库备份成功 ==========

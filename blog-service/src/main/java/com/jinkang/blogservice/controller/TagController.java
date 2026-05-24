@@ -66,9 +66,9 @@ public class TagController {
      */
     @ApiOperation(value = "批量添加标签")
     @PostMapping("/batchCreate")
-    public JsonResult<Object> batchCreate(@RequestBody @Valid Tag tags) {
+    public JsonResult<Object> batchCreate(@RequestBody String tagNames) {
         try {
-            List<Tag> isStatus = tagService.batchAddTag(tags.getTagName());
+            List<Tag> isStatus = tagService.batchAddTag(tagNames);
             if (isStatus.size() == 0) {
                 return JsonResult.error("批量插入失败！");
             }
@@ -125,8 +125,8 @@ public class TagController {
      */
     @ApiOperation(value = "根据名称查询标签")
     @PostMapping("/findTagsByName")
-    public JsonResult<Object> findTagsByName(@RequestBody TagQuery tagQuery) {
-        List<Tag> tagList = tagService.findTagByName(tagQuery.getTagName());
+    public JsonResult<Object> findTagsByName(@RequestBody String tagName) {
+        List<Tag> tagList = tagService.findTagByName(tagName);
         return JsonResult.success(tagList);
     }
 }

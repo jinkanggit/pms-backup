@@ -1,10 +1,8 @@
 package com.jinkang.blogservice.enumerate;
 
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 @Getter
-@AllArgsConstructor
 public enum ArticleArtStatusEnum {
     /**
      * 发布
@@ -19,10 +17,13 @@ public enum ArticleArtStatusEnum {
      */
     DRAFT("草稿");
 
-
     /**
      * 描述
      */
     private final String desc;
+
+    ArticleArtStatusEnum(String desc) {
+        this.desc = desc;
+    }
 }
 

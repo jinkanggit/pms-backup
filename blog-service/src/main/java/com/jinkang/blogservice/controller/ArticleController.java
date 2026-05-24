@@ -101,5 +101,57 @@ public class ArticleController {
         return JsonResult.success(s);
     }
 
+    /**
+     * 上传封面图片
+     *
+     * @param file
+     * @return 返回封面图片地址
+     */
+    @ApiOperation(value = "上传封面图片")
+    @PostMapping("/upload/cover")
+    public JsonResult<String> uploadCover(@RequestParam(value = "file") MultipartFile file) {
+        String s = articleService.uploadFile(file);
+        return JsonResult.success(s);
+    }
+
+    /**
+     * 上传背景音乐
+     *
+     * @param file
+     * @return 返回背景音乐地址
+     */
+    @ApiOperation(value = "上传背景音乐")
+    @PostMapping("/upload/audio")
+    public JsonResult<String> uploadAudio(@RequestParam(value = "file") MultipartFile file) {
+        String s = articleService.uploadFile(file);
+        return JsonResult.success(s);
+    }
+
+    /**
+     * 删除封面图片
+     *
+     * @param filePath
+     * @return 返回结果
+     */
+    @ApiOperation(value = "删除封面图片")
+    @PostMapping("/delete/cover")
+    public JsonResult<Object> deleteCover(@RequestParam(value = "filePath") String filePath) {
+        articleService.deleteFile(filePath);
+        return JsonResult.success();
+    }
+
+    /**
+     * 删除背景音乐
+     *
+     * @param filePath
+     * @return 返回结果
+     */
+    @ApiOperation(value = "删除背景音乐")
+    @PostMapping("/delete/audio")
+    public JsonResult<Object> deleteAudio(@RequestParam(value = "filePath") String filePath) {
+        articleService.deleteFile(filePath);
+        return JsonResult.success();
+    }
+
 }
 

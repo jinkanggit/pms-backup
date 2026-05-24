@@ -88,6 +88,9 @@ CREATE TABLE `person_category`
   ROW_FORMAT = Dynamic
     COMMENT '文章分类管理表';
 
+-- 插入默认分类"未分类"
+INSERT INTO `person_category` (`category_name`) VALUES ('未分类');
+
 
 DROP TABLE IF EXISTS `person_operation_log`;
 CREATE TABLE `person_operation_log`

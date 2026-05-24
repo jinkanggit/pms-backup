@@ -1,6 +1,5 @@
 package com.jinkang.blogservice.entity;
 
-import com.jinkang.blogservice.enumerate.NoticeTypeEnum;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -34,7 +33,7 @@ public class Notice extends AuditingEntity {
      * 公告类型，默认0, 0-公告, 1-通知, 2-提醒
      */
     @Column(name = "notice_type")
-    private NoticeTypeEnum noticeType;
+    private Integer noticeType;
 
     /**
      * 状态，默认0, 0-正常, 1-关闭

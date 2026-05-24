@@ -34,11 +34,22 @@ public class LocalDateTimeSerializerConfig {
         @Override
         public LocalDateTime deserialize(JsonParser p, DeserializationContext deserializationContext)
                 throws IOException {
-            long timestamp = p.getValueAsLong();
-            if (timestamp > 0) {
-                return LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault());
-            } else {
+            String text = p.getText();
+            if (text == null || text.isEmpty()) {
                 return null;
+            }
+            try {
+                long timestamp = Long.parseLong(text);
+                if (timestamp > 0) {
+                    return LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault());
+                }
+                return null;
+            } catch (NumberFormatException e) {
+                try {
+                    return LocalDateTime.parse(text, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+                } catch (Exception e2) {
+                    return LocalDateTime.parse(text, DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+                }
             }
         }
     }

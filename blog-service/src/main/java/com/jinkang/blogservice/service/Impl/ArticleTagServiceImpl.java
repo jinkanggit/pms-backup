@@ -1,42 +1,31 @@
 package com.jinkang.blogservice.service.Impl;
 
 import com.jinkang.blogservice.entity.ArticleTagEntity;
-import com.jinkang.blogservice.entity.QArticleTagEntity;
 import com.jinkang.blogservice.model.ArticleTagModel;
 import com.jinkang.blogservice.repository.ArticleTagRepository;
 import com.jinkang.blogservice.service.ArticleTagService;
-import com.querydsl.jpa.impl.JPAQueryFactory;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
-import javax.persistence.EntityManager;
-import javax.persistence.PersistenceContext;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class ArticleTagServiceImpl implements ArticleTagService {
 
-    @PersistenceContext
-    private EntityManager entityManager;
-
     @Resource
     private ArticleTagRepository articleTagRepository;
 
-    JPAQueryFactory jpaQueryFactory;
-
-    public ArticleTagServiceImpl(EntityManager entityManager) {
-        this.jpaQueryFactory = new JPAQueryFactory(entityManager);
-    }
-
     @Override
     public List<Integer> findAllByArticleId(Integer articleId) {
-        QArticleTagEntity qArticleTagEntity = QArticleTagEntity.articleTagEntity;
-        return jpaQueryFactory.select(qArticleTagEntity.tagId).from(qArticleTagEntity)
-                .where(qArticleTagEntity.articleId.eq(articleId))
-                .orderBy(qArticleTagEntity.updateTime.desc())
-                .fetch();
+        List<ArticleTagEntity> tags = articleTagRepository.findAll();
+        return tags.stream()
+                .filter(t -> articleId.equals(t.getArticleId()))
+                .map(ArticleTagEntity::getTagId)
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -55,11 +44,13 @@ public class ArticleTagServiceImpl implements ArticleTagService {
 
     @Override
     public long deletAtByArticleId(Integer id) {
-        QArticleTagEntity qArticleTagEntity = QArticleTagEntity.articleTagEntity;
-
-        return jpaQueryFactory.delete(qArticleTagEntity)
-                .where(qArticleTagEntity.articleId.eq(id))
-                .execute();
+        List<ArticleTagEntity> tags = articleTagRepository.findAll();
+        List<ArticleTagEntity> toDelete = tags.stream()
+                .filter(t -> id.equals(t.getArticleId()))
+                .collect(Collectors.toList());
+        long count = toDelete.size();
+        articleTagRepository.deleteAll(toDelete);
+        return count;
     }
 
     @Override

@@ -23,6 +23,11 @@ public class CategoryModel {
     private String categoryName;
 
     /**
+     * 父分类ID
+     */
+    private Integer parentCategoryId;
+
+    /**
      * 创建时间
      */
     private LocalDateTime createTime;

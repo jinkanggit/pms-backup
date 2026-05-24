@@ -59,4 +59,18 @@ public interface CategoryService {
      * 分类占比
      */
     List<CategoryServiceImp.ProportionOfCategories> getProportionOfCategories();
+
+    /**
+     * 获取所有分类列表
+     *
+     * @return
+     */
+    List<Category> findAllCategory();
+
+    /**
+     * 获取分类树形结构
+     *
+     * @return
+     */
+    Object getCategoryTree();
 }

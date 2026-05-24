@@ -25,6 +25,8 @@ spring:
 
   jpa:
     show-sql: true
+    hibernate:
+      ddl-auto: update
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQL8Dialect
@@ -48,6 +50,12 @@ upload:
   local:
     path: blog/uploadFile/
     url: http://localhost:8080/blog/blog/uploadFile/
+
+oss:
+  endpoint: https://oss-cn-chengdu.aliyuncs.com
+  bucket-name: personal-blog-2024
+  access-key-id: your-access-key-id
+  access-key-secret: your-access-key-secret
 
 server:
   port: 8080

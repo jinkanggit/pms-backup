@@ -29,5 +29,11 @@ public class Category extends AuditingEntity {
     @Column(name = "category_name")
     private String categoryName;
 
+    /**
+     * 父分类ID
+     */
+    @Column(name = "parent_category_id")
+    private Integer parentCategoryId;
+
 }
 

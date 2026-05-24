@@ -62,6 +62,11 @@ public interface ArticleService {
      */
     String uploadFile(MultipartFile file);
 
+    /**
+     * 删除文件
+     */
+    void deleteFile(String filePath);
+
 
     /**
      * 最近7天发文数量

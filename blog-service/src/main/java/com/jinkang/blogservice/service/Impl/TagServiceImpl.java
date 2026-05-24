@@ -2,7 +2,6 @@ package com.jinkang.blogservice.service.Impl;
 
 import cn.hutool.core.lang.Assert;
 import com.jinkang.blogservice.config.page.PageResult;
-import com.jinkang.blogservice.entity.QTag;
 import com.jinkang.blogservice.entity.Tag;
 import com.jinkang.blogservice.model.StatisticsWordCloudVO;
 import com.jinkang.blogservice.model.TagModel;
@@ -10,40 +9,34 @@ import com.jinkang.blogservice.repository.TagRepository;
 import com.jinkang.blogservice.service.TagService;
 import com.jinkang.blogservice.util.PageUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.querydsl.core.BooleanBuilder;
-import com.querydsl.jpa.impl.JPAQueryFactory;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
-import javax.persistence.EntityManager;
-import javax.persistence.PersistenceContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 @Service
 public class TagServiceImpl implements TagService {
-
-    @PersistenceContext
-    private EntityManager entityManager;
 
     @Resource
     private TagRepository tagRepository;
 
     @Override
     public PageResult<Tag> getTagPage(PageRequest page) {
-        JPAQueryFactory queryFactory = new JPAQueryFactory(entityManager);
-        QTag qTag = QTag.tag;
-
-        List<Tag> query = queryFactory.selectFrom(qTag)
-                .limit(page.getPageSize())
-                .offset(PageUtil.getOffset(page.getPageNumber(), page.getPageSize()))
-                .orderBy(qTag.updateTime.desc()).fetch();
-        long total = queryFactory.selectFrom(qTag).fetchCount();
-
+        List<Tag> allTags = tagRepository.findAll();
+        int offset = PageUtil.getOffset((int) page.getPageNumber(), (int) page.getPageSize()).intValue();
+        int limit = page.getPageSize();
+        
+        List<Tag> query = new ArrayList<>();
+        for (int i = offset; i < Math.min(offset + limit, allTags.size()); i++) {
+            query.add(allTags.get(i));
+        }
+        
+        long total = allTags.size();
         return new PageResult(query, page, total);
     }
 
@@ -72,8 +65,10 @@ public class TagServiceImpl implements TagService {
         }
         List<Tag> idList = new ArrayList<>();
         for (String tagName : splitTag) {
-            if (findTagByName(tagName) == null) {
-                idList.add(Tag.builder().tagName(tagName).build());
+            if (findTagByName(tagName).isEmpty()) {
+                Tag newTag = new Tag();
+                newTag.setTagName(tagName.trim());
+                idList.add(newTag);
             }
         }
         return tagRepository.saveAll(idList);
@@ -92,23 +87,21 @@ public class TagServiceImpl implements TagService {
     @Override
     public Tag getTag(String tagName) {
         Assert.notBlank(tagName, "tagName is required!");
-
-        JPAQueryFactory queryFactory = new JPAQueryFactory(entityManager);
-        QTag qTag = QTag.tag;
-
-        return queryFactory.selectFrom(qTag)
-                .where(qTag.tagName.eq(tagName))
-                .orderBy(qTag.updateTime.desc())
-                .fetchOne();
+        List<Tag> tags = tagRepository.findAll();
+        for (Tag tag : tags) {
+            if (tagName.equals(tag.getTagName())) {
+                return tag;
+            }
+        }
+        return null;
     }
 
     @Override
     public List<StatisticsWordCloudVO> getWordCloud() {
         List<StatisticsWordCloudVO> list = new ArrayList<>();
-        //获取全部标签
         List<Tag> tags = tagRepository.findAll();
 
-        tags.forEach(t -> {
+        for (Tag t : tags) {
             int n = ((int) (Math.random() * (100 - 0))) + 0;
             StatisticsWordCloudVO cloud = new StatisticsWordCloudVO();
             Random rng = new Random();
@@ -123,26 +116,20 @@ public class TagServiceImpl implements TagService {
             cloud.setColor(hexColor);
             cloud.setValue(String.valueOf(n));
             list.add(cloud);
-        });
+        }
 
         return list;
     }
 
     @Override
     public List<Tag> findTagByName(String tagName) {
-        JPAQueryFactory queryFactory = new JPAQueryFactory(entityManager);
-        QTag qTag = QTag.tag;
-
-        BooleanBuilder builder = new BooleanBuilder();
-
-        if (StringUtils.isNotBlank(tagName)) {
-            builder.and(qTag.tagName.likeIgnoreCase(tagName + "%"));
+        List<Tag> allTags = tagRepository.findAll();
+        if (tagName == null || tagName.trim().isEmpty()) {
+            return allTags;
         }
-
-        return queryFactory.selectFrom(qTag)
-                .where(builder)
-                .orderBy(qTag.updateTime.desc())
-                .fetch();
+        return allTags.stream()
+                .filter(t -> t.getTagName() != null && t.getTagName().toLowerCase().startsWith(tagName.toLowerCase()))
+                .collect(Collectors.toList());
     }
 
     @Override

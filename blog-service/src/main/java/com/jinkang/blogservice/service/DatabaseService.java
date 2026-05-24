@@ -16,4 +16,9 @@ public interface DatabaseService {
     PageResult<DatabaseBackupModel> getBackupPage(PageRequest pageRequest);
 
     boolean deleteDbBackup(String sqlFileName);
+
+    /**
+     * 获取备份日志
+     */
+    String getBackupLog(String sqlFileName);
 }

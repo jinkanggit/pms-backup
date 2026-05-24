@@ -11,7 +11,9 @@ public class PageBase {
     private String sortBy;
 
     public PageRequest getPageRequest() {
-        return PageRequest.of(this.page == 0 ? 1 : this.page, this.size);
+        // 前端传入的page是1-indexed，需要转换为0-indexed
+        int pageNumber = this.page <= 0 ? 0 : this.page - 1;
+        return PageRequest.of(pageNumber, this.size);
     }
 
     public int getPage() {

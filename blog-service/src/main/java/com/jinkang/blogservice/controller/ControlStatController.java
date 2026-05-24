@@ -3,6 +3,8 @@ package com.jinkang.blogservice.controller;
 import com.jinkang.blogservice.annotation.OperationLogSys;
 import com.jinkang.blogservice.annotation.OperationType;
 import com.jinkang.blogservice.entity.Notice;
+import com.jinkang.blogservice.model.WeatherVO;
+import com.jinkang.blogservice.service.WeatherService;
 import com.jinkang.blogservice.model.ConsoleTotalStatModel;
 import com.jinkang.blogservice.model.StatisticsWordCloudVO;
 import com.jinkang.blogservice.service.*;
@@ -37,6 +39,9 @@ public class ControlStatController {
 
     @Resource
     ConsoleStatisticsService consoleStatisticsService;
+
+    @Resource
+    WeatherService weatherService;
 
     /**
      * 总数统计
@@ -89,6 +94,13 @@ public class ControlStatController {
     public JsonResult<Object> getWordCloud() {
         List<StatisticsWordCloudVO> wordCloud = tagService.getWordCloud();
         return JsonResult.success(wordCloud);
+    }
+
+    @ApiOperation(value = "获取当前天气")
+    @GetMapping("/getCurrentWeather")
+    public JsonResult<Object> getCurrentWeather() {
+        WeatherVO weather = weatherService.getCurrentWeather();
+        return JsonResult.success(weather);
     }
 
 }
