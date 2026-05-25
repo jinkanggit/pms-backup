@@ -82,10 +82,12 @@ public class UserController {
     public JsonResult<Object> info() {
         String username = (String) SecurityUtils.getSubject().getPrincipal();
         User user = userService.getUserByUserName(username);
-        Map<String, Object> ret = new HashMap<>(3);
+        Map<String, Object> ret = new HashMap<>(5);
         ret.put("roles", "[admin]");
         ret.put("name", user.getUserName());
         ret.put("avatar", "https://wpimg.wallstcn.com/f778738c-e4f8-4870-b634-56703b4acafe.gif");
+        ret.put("email", user.getEmail());
+        ret.put("userId", user.getId());
         return JsonResult.success(ret);
     }
 

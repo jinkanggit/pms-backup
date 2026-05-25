@@ -25,5 +25,5 @@ public abstract class IDEntity extends AuditingEntity {
      */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private int Id;
+    private Integer id;
 }

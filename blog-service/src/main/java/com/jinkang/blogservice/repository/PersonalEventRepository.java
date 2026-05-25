@@ -16,6 +16,8 @@ public interface PersonalEventRepository extends JpaRepository<PersonalEvent, In
 
     List<PersonalEvent> findByUserIdAndStatusAndIsDeletedFalse(Integer userId, com.jinkang.blogservice.enumerate.EventStatusEnum status);
 
+    List<PersonalEvent> findByStatusAndIsDeletedFalse(com.jinkang.blogservice.enumerate.EventStatusEnum status);
+
     List<PersonalEvent> findByUserIdAndPriorityAndIsDeletedFalse(Integer userId, com.jinkang.blogservice.enumerate.EventPriorityEnum priority);
 
     List<PersonalEvent> findByUserIdAndCategoryAndIsDeletedFalse(Integer userId, com.jinkang.blogservice.enumerate.EventCategoryEnum category);
