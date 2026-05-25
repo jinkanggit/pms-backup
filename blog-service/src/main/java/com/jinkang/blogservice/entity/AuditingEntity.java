@@ -44,7 +44,7 @@ public abstract class AuditingEntity {
      * 更新时间
      */
     @UpdateTimestamp
-    @Column(name = "update_time", updatable = false, nullable = false)
+    @Column(name = "update_time", nullable = false)
     @JsonDeserialize(using = LocalDateTimeDeserializer.class)
     @JsonSerialize(using = LocalDateTimeSerializer.class)
     @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")

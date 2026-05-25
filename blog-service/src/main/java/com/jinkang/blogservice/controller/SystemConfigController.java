@@ -72,6 +72,12 @@ public class SystemConfigController {
         return JsonResult.success(systemConfigService.getConfigsByType("wechat"));
     }
 
+    @ApiOperation("获取AI配置")
+    @GetMapping("/ai")
+    public JsonResult<List<SystemConfig>> getAiConfigs() {
+        return JsonResult.success(systemConfigService.getConfigsByType("ai"));
+    }
+
     @ApiOperation("保存配置")
     @PostMapping
     public JsonResult<SystemConfig> saveConfig(@RequestBody SystemConfig config) {

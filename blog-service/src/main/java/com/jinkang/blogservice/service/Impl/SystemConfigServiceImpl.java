@@ -58,8 +58,20 @@ public class SystemConfigServiceImpl implements SystemConfigService {
             SystemConfig config = optionalConfig.get();
             config.setConfigValue(configValue);
             return systemConfigRepository.save(config);
+        } else {
+            // 如果配置不存在，创建新配置
+            log.warn("配置 {} 不存在，正在创建新配置", configKey);
+            SystemConfig newConfig = new SystemConfig();
+            newConfig.setConfigKey(configKey);
+            newConfig.setConfigValue(configValue);
+            // 从key中提取类型（如 ai.deepseek.enabled -> ai）
+            String configType = configKey.split("\\.")[0];
+            newConfig.setConfigType(configType);
+            newConfig.setConfigName(configKey);
+            newConfig.setDescription("自动创建的配置");
+            newConfig.setEnabled(true);
+            return systemConfigRepository.save(newConfig);
         }
-        return null;
     }
 
     @Override
@@ -105,7 +117,14 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                     createConfig("wechat.appId", "", "wechat", "微信AppId", "微信公众平台AppId", true),
                     createConfig("wechat.appSecret", "", "wechat", "微信AppSecret", "微信公众平台AppSecret", true),
                     createConfig("wechat.templateId", "", "wechat", "微信模板ID", "消息模板ID", true),
-                    createConfig("wechat.miniProgramId", "", "wechat", "小程序ID", "微信小程序AppId（可选）", true)
+                    createConfig("wechat.miniProgramId", "", "wechat", "小程序ID", "微信小程序AppId（可选）", true),
+
+                    createConfig("ai.deepseek.enabled", "false", "ai", "DeepSeek AI服务开关", "控制DeepSeek AI聊天功能是否启用", true),
+                    createConfig("ai.deepseek.apiKey", "", "ai", "DeepSeek API Key", "DeepSeek平台API Key", true),
+                    createConfig("ai.deepseek.baseUrl", "https://api.deepseek.com", "ai", "DeepSeek API地址", "DeepSeek API服务地址", true),
+                    createConfig("ai.deepseek.model", "deepseek-chat", "ai", "DeepSeek模型", "使用的AI模型名称", true),
+                    createConfig("ai.deepseek.temperature", "0.7", "ai", "温度参数", "生成文本的随机性（0-1之间）", true),
+                    createConfig("ai.deepseek.maxTokens", "2048", "ai", "最大Token数", "单次回复最大Token数量", true)
             );
 
             systemConfigRepository.saveAll(defaultConfigs);
