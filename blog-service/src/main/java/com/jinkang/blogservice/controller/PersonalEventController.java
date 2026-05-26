@@ -55,20 +55,6 @@ public class PersonalEventController {
     @PostMapping("/list")
     public JsonResult<Object> listPage(@RequestBody @Valid PageRequestApi<PersonalEventQuery> pageRequest) {
         PersonalEventQuery query = pageRequest.getBody();
-        
-        // 如果没有传递 userId，则从 Shiro session 获取当前登录用户的 ID
-        if (query.getUserId() == null) {
-            String userName = (String) SecurityUtils.getSubject().getPrincipal();
-            log.info("列表查询未传递 userId，从 Shiro 获取当前登录用户: {}", userName);
-            if (userName != null) {
-                User user = userService.getUserByUserName(userName);
-                if (user != null) {
-                    query.setUserId(user.getId());
-                    log.info("查询到用户 ID: {}", user.getId());
-                }
-            }
-        }
-        
         PageResult<PersonalEvent> result = personalEventService.getEventPage(
                 query,
                 query.getPageRequest()
@@ -186,47 +172,20 @@ public class PersonalEventController {
 
     @ApiOperation(value = "获取事件统计")
     @GetMapping("/statistics")
-    public JsonResult<Object> getStatistics(@RequestParam(required = false) Integer userId) {
-        // 如果没有传递 userId，则从 Shiro session 获取当前登录用户的 ID
-        if (userId == null) {
-            String userName = (String) SecurityUtils.getSubject().getPrincipal();
-            log.info("未传递 userId，从 Shiro 获取当前登录用户: {}", userName);
-            if (userName != null) {
-                User user = userService.getUserByUserName(userName);
-                log.info("UserService 查询结果: {}", user);
-                if (user != null) {
-                    userId = user.getId();
-                    log.info("查询到用户 ID: {}, 用户名: {}", userId, user.getUserName());
-                } else {
-                    log.warn("未找到用户: {}", userName);
-                }
-            } else {
-                log.warn("Shiro session 中没有用户信息");
-            }
-        } else {
-            log.info("前端传递了 userId: {}", userId);
-        }
-        
-        log.info("========== 获取事件统计, userId: {} ==========", userId);
+    public JsonResult<Object> getStatistics() {
         Map<String, Object> statistics = new HashMap<>();
-        
-        long pendingCount = personalEventService.countByStatus(userId, EventStatusEnum.PENDING);
-        log.info("待处理(PENDING)数量: {}", pendingCount);
-        statistics.put("pending", pendingCount);
-        
-        statistics.put("inProgress", personalEventService.countByStatus(userId, EventStatusEnum.IN_PROGRESS));
-        statistics.put("completed", personalEventService.countByStatus(userId, EventStatusEnum.COMPLETED));
-        statistics.put("overdue", personalEventService.getOverdueEvents(userId).size());
-        statistics.put("urgent", personalEventService.countByPriority(userId, EventPriorityEnum.URGENT));
-        statistics.put("high", personalEventService.countByPriority(userId, EventPriorityEnum.HIGH));
-        statistics.put("medium", personalEventService.countByPriority(userId, EventPriorityEnum.MEDIUM));
-        statistics.put("low", personalEventService.countByPriority(userId, EventPriorityEnum.LOW));
-        statistics.put("work", personalEventService.countByCategory(userId, EventCategoryEnum.WORK));
-        statistics.put("personal", personalEventService.countByCategory(userId, EventCategoryEnum.PERSONAL));
-        statistics.put("health", personalEventService.countByCategory(userId, EventCategoryEnum.HEALTH));
-        statistics.put("study", personalEventService.countByCategory(userId, EventCategoryEnum.STUDY));
-        
-        log.info("统计结果: {}", statistics);
+        statistics.put("pending", personalEventService.countByStatus(null, EventStatusEnum.PENDING));
+        statistics.put("inProgress", personalEventService.countByStatus(null, EventStatusEnum.IN_PROGRESS));
+        statistics.put("completed", personalEventService.countByStatus(null, EventStatusEnum.COMPLETED));
+        statistics.put("overdue", personalEventService.getOverdueEvents(null).size());
+        statistics.put("urgent", personalEventService.countByPriority(null, EventPriorityEnum.URGENT));
+        statistics.put("high", personalEventService.countByPriority(null, EventPriorityEnum.HIGH));
+        statistics.put("medium", personalEventService.countByPriority(null, EventPriorityEnum.MEDIUM));
+        statistics.put("low", personalEventService.countByPriority(null, EventPriorityEnum.LOW));
+        statistics.put("work", personalEventService.countByCategory(null, EventCategoryEnum.WORK));
+        statistics.put("personal", personalEventService.countByCategory(null, EventCategoryEnum.PERSONAL));
+        statistics.put("health", personalEventService.countByCategory(null, EventCategoryEnum.HEALTH));
+        statistics.put("study", personalEventService.countByCategory(null, EventCategoryEnum.STUDY));
         return JsonResult.success(statistics);
     }
 

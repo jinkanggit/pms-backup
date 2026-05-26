@@ -28,4 +28,9 @@ public interface UserService {
      * 删除用户
      */
     void deleteUser(int id);
+
+    /**
+     * 根据ID查询用户
+     */
+    User findById(Integer id);
 }

@@ -44,7 +44,6 @@ public class PersonalEventServiceImpl implements PersonalEventService {
 
         List<PersonalEvent> filteredEvents = allEvents.stream()
                 .filter(e -> !e.getIsDeleted())
-                .filter(e -> query.getUserId() == null || java.util.Objects.equals(e.getUserId(), query.getUserId()))
                 .filter(e -> query.getCategory() == null || e.getCategory() == query.getCategory())
                 .filter(e -> query.getPriority() == null || e.getPriority() == query.getPriority())
                 .filter(e -> query.getStatus() == null || e.getStatus() == query.getStatus())
@@ -269,7 +268,7 @@ public class PersonalEventServiceImpl implements PersonalEventService {
 
     @Override
     public List<PersonalEvent> getOverdueEvents(Integer userId) {
-        List<PersonalEvent> allEvents = personalEventRepository.findByUserIdAndIsDeletedFalse(userId);
+        List<PersonalEvent> allEvents = personalEventRepository.findByIsDeletedFalse();
         LocalDateTime now = LocalDateTime.now();
         return allEvents.stream()
                 .filter(e -> e.getEndTime() != null && e.getEndTime().isBefore(now)
@@ -305,16 +304,16 @@ public class PersonalEventServiceImpl implements PersonalEventService {
 
     @Override
     public long countByStatus(Integer userId, EventStatusEnum status) {
-        return personalEventRepository.findByUserIdAndStatusAndIsDeletedFalse(userId, status).size();
+        return personalEventRepository.findByStatusAndIsDeletedFalse(status).size();
     }
 
     @Override
     public long countByPriority(Integer userId, EventPriorityEnum priority) {
-        return personalEventRepository.findByUserIdAndPriorityAndIsDeletedFalse(userId, priority).size();
+        return personalEventRepository.findByPriorityAndIsDeletedFalse(priority).size();
     }
 
     @Override
     public long countByCategory(Integer userId, EventCategoryEnum category) {
-        return personalEventRepository.findByUserIdAndCategoryAndIsDeletedFalse(userId, category).size();
+        return personalEventRepository.findByCategoryAndIsDeletedFalse(category).size();
     }
 }

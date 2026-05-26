@@ -22,6 +22,12 @@ public interface PersonalEventRepository extends JpaRepository<PersonalEvent, In
 
     List<PersonalEvent> findByUserIdAndCategoryAndIsDeletedFalse(Integer userId, com.jinkang.blogservice.enumerate.EventCategoryEnum category);
 
+    List<PersonalEvent> findByPriorityAndIsDeletedFalse(com.jinkang.blogservice.enumerate.EventPriorityEnum priority);
+
+    List<PersonalEvent> findByCategoryAndIsDeletedFalse(com.jinkang.blogservice.enumerate.EventCategoryEnum category);
+
+    List<PersonalEvent> findByIsDeletedFalse();
+
     List<PersonalEvent> findByReminderSentFalseAndStartTimeBeforeAndIsDeletedFalse(LocalDateTime time);
 
     List<PersonalEvent> findByUserIdAndReminderSentFalseAndStartTimeBeforeAndIsDeletedFalse(Integer userId, LocalDateTime time);

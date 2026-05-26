@@ -124,7 +124,11 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                     createConfig("ai.deepseek.baseUrl", "https://api.deepseek.com", "ai", "DeepSeek API地址", "DeepSeek API服务地址", true),
                     createConfig("ai.deepseek.model", "deepseek-chat", "ai", "DeepSeek模型", "使用的AI模型名称", true),
                     createConfig("ai.deepseek.temperature", "0.7", "ai", "温度参数", "生成文本的随机性（0-1之间）", true),
-                    createConfig("ai.deepseek.maxTokens", "2048", "ai", "最大Token数", "单次回复最大Token数量", true)
+                    createConfig("ai.deepseek.maxTokens", "2048", "ai", "最大Token数", "单次回复最大Token数量", true),
+
+                    createConfig("weather.seniverse.enabled", "true", "weather", "心知天气服务开关", "控制心知天气API是否启用", true),
+                    createConfig("weather.seniverse.apiUrl", "https://api.seniverse.com", "weather", "心知天气API地址", "心知天气API服务地址", true),
+                    createConfig("weather.seniverse.apiKey", "Swsf3zTzGJqk26hSc", "weather", "心知天气API Key", "心知天气API密钥", true)
             );
 
             systemConfigRepository.saveAll(defaultConfigs);

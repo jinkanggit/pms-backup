@@ -107,6 +107,8 @@ public class UserController {
     @PostMapping("/list")
     public JsonResult<Object> list() {
         List<User> userList = userService.findAll();
+        // 清除密码字段，前端不应获取密码
+        userList.forEach(u -> u.setPassWord(null));
         return JsonResult.success(userList);
     }
 
@@ -138,15 +140,19 @@ public class UserController {
     @ApiOperation(value = "用户修改")
     @PostMapping("/update")
     public JsonResult<Object> userUpdate(@RequestBody @Valid UserModel user) {
-        if (StrUtil.isEmpty(user.getPassWord())) {
-            return JsonResult.error("密码为空，请填写密码！");
-        }
-
         if (!PhoneUtil.checkMobile(user.getPhone())) {
             return JsonResult.error("手机号码格式有误！");
         }
 
-        user.setPassWord(MD5Util.MD5(user.getPassWord()));
+        // 密码为空表示不修改密码，使用原有密码
+        if (StrUtil.isEmpty(user.getPassWord())) {
+            User existingUser = userService.findById(user.getId());
+            if (existingUser != null) {
+                user.setPassWord(existingUser.getPassWord());
+            }
+        } else {
+            user.setPassWord(MD5Util.MD5(user.getPassWord()));
+        }
         userService.updateUser(user);
         return JsonResult.success();
     }
