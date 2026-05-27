@@ -60,7 +60,7 @@ public class MyShiroRealm extends AuthorizingRealm {
         User user = userService.getUserByUserName(userName);
 
         String s = MD5Util.MD5(passWord);
-        if (user == null || !user.getPassWord().equals(s)) {
+        if (user == null || !user.getPassWord().equalsIgnoreCase(s)) {
             throw new AccountException("用户名或密码不正确！");
         }
 

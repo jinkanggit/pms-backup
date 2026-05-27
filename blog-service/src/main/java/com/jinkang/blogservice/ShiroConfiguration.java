@@ -41,6 +41,7 @@ public class ShiroConfiguration {
         filterChainDefinitionMap.put("/user/logout", "anon");
         filterChainDefinitionMap.put("/static/**", "anon");
         filterChainDefinitionMap.put("/user/login", "anon");
+        filterChainDefinitionMap.put("/user/create", "anon");
 
         filterChainDefinitionMap.put("/blog/uploadFile/articles/**", "anon");
         filterChainDefinitionMap.put("/article/upload", "anon");
