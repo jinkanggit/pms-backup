@@ -48,7 +48,7 @@ logging:
 
 upload:
   local:
-    path: blog/uploadFile/
+    path: /tmp/personal-blog/uploadFile/
     url: http://localhost:8080/blog/blog/uploadFile/
 
 oss:
