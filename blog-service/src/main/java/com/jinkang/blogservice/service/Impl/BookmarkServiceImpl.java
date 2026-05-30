@@ -14,6 +14,7 @@ import com.jinkang.blogservice.repository.BookmarkTagRepository;
 import com.jinkang.blogservice.repository.BookmarkVersionRepository;
 import com.jinkang.blogservice.service.AiAnalysisService;
 import com.jinkang.blogservice.service.BookmarkService;
+import com.jinkang.blogservice.util.FileValidator;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
@@ -497,6 +498,7 @@ public class BookmarkServiceImpl implements BookmarkService {
     }
 
     private String saveUploadFile(MultipartFile file, String versionNo) {
+        FileValidator.validateDocumentFile(file);
         try {
             String extName = ".html";
             String fileName = versionNo + extName;

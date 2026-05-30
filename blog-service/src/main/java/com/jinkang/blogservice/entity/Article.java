@@ -78,4 +78,22 @@ public class Article extends IDEntity {
      */
     @Column(name = "image_url")
     private String imageUrl;
+
+    /**
+     * 是否发送至有道云笔记
+     */
+    @Column(name = "send_to_youdao")
+    private Boolean sendToYoudao;
+
+    /**
+     * 有道云笔记接收邮箱
+     */
+    @Column(name = "youdao_email")
+    private String youdaoEmail;
+
+    /**
+     * 邮件发送状态：0-未发送, 1-已发送, 2-发送成功
+     */
+    @Column(name = "email_send_status")
+    private Integer emailSendStatus;
 }

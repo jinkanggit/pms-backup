@@ -80,6 +80,11 @@ public class ArticleModel extends AuditingEntity {
      */
     private List<String> tagNameList;
 
+    /**
+     * 邮件发送状态：0-未发送, 1-已发送, 2-发送成功
+     */
+    private Integer emailSendStatus;
+
 
     @QueryProjection
     public ArticleModel(Integer articleId, String author, String title, String categoryName,

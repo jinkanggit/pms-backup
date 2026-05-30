@@ -63,6 +63,11 @@ public interface ArticleService {
     String uploadFile(MultipartFile file);
 
     /**
+     * 音频文件上传
+     */
+    String uploadAudioFile(MultipartFile file);
+
+    /**
      * 删除文件
      */
     void deleteFile(String filePath);
@@ -74,5 +79,16 @@ public interface ArticleService {
      * @return
      */
     List<Map<String, Integer>> getArticleInLastWeek();
+
+    /**
+     * AI生成文章内容
+     *
+     * @param title 标题
+     * @param description 摘要
+     * @return 生成的HTML内容
+     */
+    String generateArticleContentByAi(String title, String description);
+
+    com.jinkang.blogservice.controller.ArticleController.AiGenerateResult generateArticleByAi(String title);
 
 }

@@ -123,7 +123,7 @@ public class ArticleController {
     @ApiOperation(value = "上传背景音乐")
     @PostMapping("/upload/audio")
     public JsonResult<String> uploadAudio(@RequestParam(value = "file") MultipartFile file) {
-        String s = articleService.uploadFile(file);
+        String s = articleService.uploadAudioFile(file);
         return JsonResult.success(s);
     }
 
@@ -151,6 +151,74 @@ public class ArticleController {
     public JsonResult<Object> deleteAudio(@RequestParam(value = "filePath") String filePath) {
         articleService.deleteFile(filePath);
         return JsonResult.success();
+    }
+
+    /**
+     * AI生成文章内容
+     *
+     * @param request 包含标题和摘要的请求
+     * @return 生成的HTML内容
+     */
+    @ApiOperation(value = "AI生成文章内容")
+    @PostMapping("/generateByAi")
+    public JsonResult<AiGenerateResult> generateByAi(@RequestBody GenerateByAiRequest request) {
+        try {
+            AiGenerateResult result = articleService.generateArticleByAi(request.getTitle());
+            return JsonResult.success(result);
+        } catch (Exception e) {
+            return JsonResult.error(e.getMessage());
+        }
+    }
+
+    public static class AiGenerateResult {
+        private String content;
+        private String description;
+        private String categoryName;
+        private java.util.List<String> tagList;
+
+        public String getContent() {
+            return content;
+        }
+
+        public void setContent(String content) {
+            this.content = content;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public String getCategoryName() {
+            return categoryName;
+        }
+
+        public void setCategoryName(String categoryName) {
+            this.categoryName = categoryName;
+        }
+
+        public java.util.List<String> getTagList() {
+            return tagList;
+        }
+
+        public void setTagList(java.util.List<String> tagList) {
+            this.tagList = tagList;
+        }
+    }
+
+    public static class GenerateByAiRequest {
+        private String title;
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
     }
 
 }

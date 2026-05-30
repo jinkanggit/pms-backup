@@ -82,5 +82,15 @@ public class ArticleQuery extends PageBase {
      */
     private List<String> tagNameList;
 
+    /**
+     * 是否发送至有道云笔记
+     */
+    private Boolean sendToYoudao;
+
+    /**
+     * 有道云笔记接收邮箱
+     */
+    private String youdaoEmail;
+
 }
 

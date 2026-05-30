@@ -19,7 +19,10 @@ import com.jinkang.blogservice.repository.ArticleTagRepository;
 import com.jinkang.blogservice.repository.CategroyRepository;
 import com.jinkang.blogservice.repository.TagRepository;
 import com.jinkang.blogservice.service.ArticleService;
+import com.jinkang.blogservice.service.DeepSeekService;
+import com.jinkang.blogservice.service.EmailService;
 import com.jinkang.blogservice.util.FileUtils;
+import com.jinkang.blogservice.util.FileValidator;
 import com.jinkang.blogservice.util.PageUtil;
 import com.jinkang.blogservice.util.WordCountUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -63,6 +66,12 @@ public class ArticleServiceImpl implements ArticleService {
 
     @Resource
     private UserServiceImp userService;
+
+    @Resource
+    private EmailService emailService;
+
+    @Resource
+    private DeepSeekService deepSeekService;
 
     Map<Integer, Article> articleMap = new LinkedHashMap<>();
 
@@ -214,6 +223,237 @@ public class ArticleServiceImpl implements ArticleService {
             articleTagRepository.saveAll(articleTagEntities);
         }
         this.init();
+
+        if (Boolean.TRUE.equals(articleQuery.getSendToYoudao()) && 
+            articleQuery.getYoudaoEmail() != null && 
+            !articleQuery.getYoudaoEmail().trim().isEmpty()) {
+            
+            final Integer articleId = saveArticle.getId();
+            final String email = articleQuery.getYoudaoEmail();
+            final String finalCategoryName = categoryName;
+            
+            saveArticle.setSendToYoudao(true);
+            saveArticle.setYoudaoEmail(email);
+            saveArticle.setEmailSendStatus(1);
+            articleRepository.saveAndFlush(saveArticle);
+            
+            new Thread(() -> {
+                try {
+                    Thread.sleep(1000);
+                    Article savedArticle = articleRepository.findById(articleId).orElse(null);
+                    if (savedArticle != null) {
+                        boolean success = sendArticleToYoudaoNote(savedArticle, email, finalCategoryName);
+                        if (success) {
+                            savedArticle.setEmailSendStatus(2);
+                            articleRepository.saveAndFlush(savedArticle);
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("异步发送至有道云笔记失败: {}", e.getMessage());
+                }
+            }).start();
+        }
+    }
+
+    private boolean sendArticleToYoudaoNote(Article article, String email, String categoryName) {
+        try {
+            String subject = "有道云笔记 - " + article.getTitle();
+            
+            StringBuilder markdownContent = new StringBuilder();
+            markdownContent.append("# ").append(article.getTitle()).append("\n\n");
+            
+            if (article.getDescription() != null && !article.getDescription().isEmpty()) {
+                markdownContent.append("**摘要：**").append(article.getDescription()).append("\n\n");
+            }
+            
+            if (categoryName != null && !categoryName.isEmpty()) {
+                markdownContent.append("**分类：**").append(categoryName).append("\n\n");
+            }
+            
+            markdownContent.append("---\n\n");
+            
+            String content = article.getContent();
+            String plainText = convertContentToPlainText(content);
+            markdownContent.append(plainText);
+            
+            emailService.sendSimpleEmail(email, subject, markdownContent.toString());
+            log.info("文章已发送至有道云笔记: {}", email);
+            return true;
+        } catch (Exception e) {
+            log.error("发送至有道云笔记失败: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private String convertContentToPlainText(String content) {
+        if (content == null || content.isEmpty()) {
+            return "";
+        }
+        
+        if (content.trim().startsWith("[")) {
+            try {
+                return convertJsonToPlainText(content);
+            } catch (Exception e) {
+                log.warn("JSON格式解析失败，尝试作为HTML处理: {}", e.getMessage());
+                return convertHtmlToMarkdown(content);
+            }
+        }
+        
+        return convertHtmlToMarkdown(content);
+    }
+
+    private String convertJsonToPlainText(String jsonContent) {
+        StringBuilder plainText = new StringBuilder();
+        
+        String normalized = jsonContent.trim();
+        if (normalized.startsWith("[")) {
+            try {
+                com.alibaba.fastjson.JSONArray nodes = com.alibaba.fastjson.JSONArray.parseArray(normalized);
+                
+                for (int i = 0; i < nodes.size(); i++) {
+                    com.alibaba.fastjson.JSONObject node = nodes.getJSONObject(i);
+                    String type = node.getString("type");
+                    if (type == null) {
+                        type = "paragraph";
+                    }
+                    com.alibaba.fastjson.JSONArray children = node.getJSONArray("children");
+                    
+                    if (children != null) {
+                        String lineText = extractTextFromChildren(children);
+                        
+                        if (lineText.trim().isEmpty()) {
+                            continue;
+                        }
+                        
+                        switch (type) {
+                            case "header1":
+                                plainText.append("# ").append(lineText).append("\n\n");
+                                break;
+                            case "header2":
+                                plainText.append("## ").append(lineText).append("\n\n");
+                                break;
+                            case "header3":
+                                plainText.append("### ").append(lineText).append("\n\n");
+                                break;
+                            case "header4":
+                                plainText.append("#### ").append(lineText).append("\n\n");
+                                break;
+                            case "header5":
+                                plainText.append("##### ").append(lineText).append("\n\n");
+                                break;
+                            case "header6":
+                                plainText.append("###### ").append(lineText).append("\n\n");
+                                break;
+                            case "paragraph":
+                                plainText.append(lineText).append("\n\n");
+                                break;
+                            case "quote":
+                                plainText.append("> ").append(lineText).append("\n\n");
+                                break;
+                            case "bulleted-list":
+                                plainText.append(lineText).append("\n");
+                                break;
+                            case "numbered-list":
+                                plainText.append(lineText).append("\n");
+                                break;
+                            case "code":
+                                plainText.append("```\n").append(lineText).append("\n```\n\n");
+                                break;
+                            default:
+                                plainText.append(lineText).append("\n\n");
+                                break;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.error("解析JSON内容失败: {}", e.getMessage());
+                return jsonContent;
+            }
+        }
+        
+        return plainText.toString().trim();
+    }
+
+    private String extractTextFromChildren(com.alibaba.fastjson.JSONArray children) {
+        StringBuilder text = new StringBuilder();
+        
+        for (int j = 0; j < children.size(); j++) {
+            com.alibaba.fastjson.JSONObject child = children.getJSONObject(j);
+            String childText = child.getString("text");
+            if (childText == null) {
+                childText = "";
+            }
+            
+            boolean bold = child.getBooleanValue("bold");
+            boolean italic = child.getBooleanValue("italic");
+            boolean code = child.getBooleanValue("code");
+            
+            if (code && !childText.isEmpty()) {
+                text.append("`").append(childText).append("`");
+            } else if (bold && italic && !childText.isEmpty()) {
+                text.append("***").append(childText).append("***");
+            } else if (bold && !childText.isEmpty()) {
+                text.append("**").append(childText).append("**");
+            } else if (italic && !childText.isEmpty()) {
+                text.append("*").append(childText).append("*");
+            } else {
+                text.append(childText);
+            }
+        }
+        
+        return text.toString();
+    }
+
+    private String convertHtmlToMarkdown(String html) {
+        if (html == null || html.isEmpty()) {
+            return "";
+        }
+        
+        String markdown = html;
+        
+        markdown = markdown.replaceAll("<h1[^>]*>(.*?)</h1>", "# $1\n\n");
+        markdown = markdown.replaceAll("<h2[^>]*>(.*?)</h2>", "## $1\n\n");
+        markdown = markdown.replaceAll("<h3[^>]*>(.*?)</h3>", "### $1\n\n");
+        markdown = markdown.replaceAll("<h4[^>]*>(.*?)</h4>", "#### $1\n\n");
+        markdown = markdown.replaceAll("<h5[^>]*>(.*?)</h5>", "##### $1\n\n");
+        markdown = markdown.replaceAll("<h6[^>]*>(.*?)</h6>", "###### $1\n\n");
+        
+        markdown = markdown.replaceAll("<strong[^>]*>(.*?)</strong>", "**$1**");
+        markdown = markdown.replaceAll("<b[^>]*>(.*?)</b>", "**$1**");
+        markdown = markdown.replaceAll("<em[^>]*>(.*?)</em>", "*$1*");
+        markdown = markdown.replaceAll("<i[^>]*>(.*?)</i>", "*$1*");
+        
+        markdown = markdown.replaceAll("<p[^>]*>(.*?)</p>", "$1\n\n");
+        
+        markdown = markdown.replaceAll("<br\\s*/?>", "\n");
+        markdown = markdown.replaceAll("<hr\\s*/?>", "\n---\n\n");
+        
+        markdown = markdown.replaceAll("<li[^>]*>(.*?)</li>", "- $1\n");
+        markdown = markdown.replaceAll("<ul[^>]*>(.*?)</ul>", "$1\n");
+        markdown = markdown.replaceAll("<ol[^>]*>(.*?)</ol>", "$1\n");
+        
+        markdown = markdown.replaceAll("<a[^>]*href=\"([^\"]*)\"[^>]*>(.*?)</a>", "[$2]($1)");
+        
+        markdown = markdown.replaceAll("<img[^>]*src=\"([^\"]*)\"[^>]*alt=\"([^\"]*)\"[^>]*/?>", "![$2]($1)");
+        markdown = markdown.replaceAll("<img[^>]*src=\"([^\"]*)\"[^>]*/?>", "![]($1)");
+        
+        markdown = markdown.replaceAll("<blockquote[^>]*>(.*?)</blockquote>", "> $1\n\n");
+        
+        markdown = markdown.replaceAll("<code[^>]*>(.*?)</code>", "`$1`");
+        markdown = markdown.replaceAll("<pre[^>]*><code[^>]*>(.*?)</code></pre>", "```\n$1\n```\n\n");
+        
+        markdown = markdown.replaceAll("<[^>]+>", "");
+        
+        markdown = markdown.replaceAll("&nbsp;", " ");
+        markdown = markdown.replaceAll("&amp;", "&");
+        markdown = markdown.replaceAll("&lt;", "<");
+        markdown = markdown.replaceAll("&gt;", ">");
+        markdown = markdown.replaceAll("&quot;", "\"");
+        markdown = markdown.replaceAll("&#39;", "'");
+        
+        markdown = markdown.replaceAll("\n{3,}", "\n\n");
+        
+        return markdown.trim();
     }
 
     @Override
@@ -258,6 +498,7 @@ public class ArticleServiceImpl implements ArticleService {
         articleModel.setArtStatus(art.getArtStatus());
         articleModel.setViews(art.getViews());
         articleModel.setImageUrl(art.getImageUrl());
+        articleModel.setEmailSendStatus(art.getEmailSendStatus());
 
         Optional<Category> category = categroyRepository.findById(art.getCategoryId());
         articleModel.setCategoryName(category.isPresent() ? category.get().getCategoryName() : "");
@@ -283,6 +524,16 @@ public class ArticleServiceImpl implements ArticleService {
 
     @Override
     public String uploadFile(MultipartFile file) {
+        FileValidator.validateImageFile(file);
+        return doUploadFile(file);
+    }
+
+    public String uploadAudioFile(MultipartFile file) {
+        FileValidator.validateAudioFile(file);
+        return doUploadFile(file);
+    }
+
+    private String doUploadFile(MultipartFile file) {
         try {
             String md5 = FileUtils.getMd5(file.getInputStream());
             String extName = FileUtils.getExtName(file.getOriginalFilename());
@@ -357,5 +608,156 @@ public class ArticleServiceImpl implements ArticleService {
             bis.close();
             bos.close();
         }
+    }
+
+    @Override
+    public com.jinkang.blogservice.controller.ArticleController.AiGenerateResult generateArticleByAi(String title) {
+        com.jinkang.blogservice.controller.ArticleController.AiGenerateResult result = new com.jinkang.blogservice.controller.ArticleController.AiGenerateResult();
+        
+        try {
+            if (!deepSeekService.isEnabled() || deepSeekService.getApiKey() == null || deepSeekService.getApiKey().isEmpty()) {
+                log.warn("AI服务未启用或API Key未配置，使用模拟数据返回");
+                result.setContent(generateMockContent(title, null));
+                result.setDescription("这是AI生成的摘要：" + title);
+                result.setCategoryName("AI生成");
+                result.setTagList(java.util.Arrays.asList("AI", "技术"));
+                return result;
+            }
+
+            StringBuilder prompt = new StringBuilder();
+            prompt.append("请根据以下标题生成文章的摘要、类别、标签和完整内容。\n\n");
+            prompt.append("标题：").append(title).append("\n\n");
+            prompt.append("要求：\n");
+            prompt.append("1. 生成一个简洁的摘要（50字以内）\n");
+            prompt.append("2. 推荐一个合适的类别（如：技术、生活、学习、工作等）\n");
+            prompt.append("3. 推荐3-5个相关标签\n");
+            prompt.append("4. 生成一篇完整的文章内容，内容丰富、结构清晰、有深度\n");
+            prompt.append("5. 使用HTML格式输出文章内容，包含<p>、<h2>、<h3>等标签\n");
+            prompt.append("\n请严格按照以下JSON格式返回，不要包含其他内容：\n");
+            prompt.append("{\n");
+            prompt.append("  \"description\": \"摘要内容\",\n");
+            prompt.append("  \"category\": \"类别名称\",\n");
+            prompt.append("  \"tags\": [\"标签1\", \"标签2\", \"标签3\"],\n");
+            prompt.append("  \"content\": \"HTML格式的文章内容\"\n");
+            prompt.append("}\n");
+
+            String aiResponse = deepSeekService.chat(java.util.Arrays.asList(
+                new com.jinkang.blogservice.model.ChatMessage("user", prompt.toString())
+            ));
+
+            log.info("AI生成响应长度: {}", aiResponse != null ? aiResponse.length() : 0);
+
+            if (aiResponse != null && !aiResponse.trim().isEmpty()) {
+                String cleanedResponse = aiResponse.trim();
+                if (cleanedResponse.startsWith("```json")) {
+                    cleanedResponse = cleanedResponse.substring(7);
+                }
+                if (cleanedResponse.startsWith("```")) {
+                    cleanedResponse = cleanedResponse.substring(3);
+                }
+                if (cleanedResponse.endsWith("```")) {
+                    cleanedResponse = cleanedResponse.substring(0, cleanedResponse.length() - 3);
+                }
+                cleanedResponse = cleanedResponse.trim();
+
+                com.alibaba.fastjson.JSONObject jsonObject = com.alibaba.fastjson.JSONObject.parseObject(cleanedResponse);
+                
+                result.setDescription(jsonObject.getString("description"));
+                result.setCategoryName(jsonObject.getString("category"));
+                result.setContent(jsonObject.getString("content"));
+                
+                com.alibaba.fastjson.JSONArray tagsArray = jsonObject.getJSONArray("tags");
+                if (tagsArray != null) {
+                    java.util.List<String> tags = new java.util.ArrayList<>();
+                    for (int i = 0; i < tagsArray.size(); i++) {
+                        tags.add(tagsArray.getString(i));
+                    }
+                    result.setTagList(tags);
+                } else {
+                    result.setTagList(new java.util.ArrayList<>());
+                }
+
+                if (result.getContent() == null || result.getContent().trim().isEmpty()) {
+                    result.setContent(generateMockContent(title, result.getDescription()));
+                }
+                
+                return result;
+            }
+            throw new RuntimeException("AI生成内容为空");
+        } catch (Exception e) {
+            log.error("AI生成文章内容失败: {}，使用模拟数据返回", e.getMessage());
+            result.setContent(generateMockContent(title, null));
+            result.setDescription("这是AI生成的摘要：" + title);
+            result.setCategoryName("AI生成");
+            result.setTagList(java.util.Arrays.asList("AI", "技术"));
+            return result;
+        }
+    }
+
+    @Override
+    public String generateArticleContentByAi(String title, String description) {
+        try {
+            if (!deepSeekService.isEnabled() || deepSeekService.getApiKey() == null || deepSeekService.getApiKey().isEmpty()) {
+                log.warn("AI服务未启用或API Key未配置，使用模拟数据返回");
+                return generateMockContent(title, description);
+            }
+
+            StringBuilder prompt = new StringBuilder();
+            prompt.append("请根据以下标题和摘要生成一篇完整的文章内容。\n\n");
+            prompt.append("标题：").append(title).append("\n");
+            if (description != null && !description.trim().isEmpty()) {
+                prompt.append("摘要：").append(description).append("\n");
+            }
+            prompt.append("\n要求：\n");
+            prompt.append("1. 生成内容丰富、结构清晰、有深度的文章\n");
+            prompt.append("2. 使用HTML格式输出，包含<p>、<h2>、<h3>等标签\n");
+            prompt.append("3. 直接输出HTML内容，不要包含```html等标记\n");
+            prompt.append("4. 文章长度适中，至少包含5-8个段落\n");
+
+            String aiContent = deepSeekService.chat(java.util.Arrays.asList(
+                new com.jinkang.blogservice.model.ChatMessage("user", prompt.toString())
+            ));
+
+            log.info("AI生成内容长度: {}", aiContent != null ? aiContent.length() : 0);
+
+            if (aiContent != null && !aiContent.trim().isEmpty()) {
+                String cleanedContent = aiContent.trim();
+                if (cleanedContent.startsWith("```html")) {
+                    cleanedContent = cleanedContent.substring(7);
+                }
+                if (cleanedContent.startsWith("```")) {
+                    cleanedContent = cleanedContent.substring(3);
+                }
+                if (cleanedContent.endsWith("```")) {
+                    cleanedContent = cleanedContent.substring(0, cleanedContent.length() - 3);
+                }
+                return cleanedContent.trim();
+            }
+            throw new RuntimeException("AI生成内容为空");
+        } catch (Exception e) {
+            log.error("AI生成文章内容失败: {}，使用模拟数据返回", e.getMessage());
+            return generateMockContent(title, description);
+        }
+    }
+
+    private String generateMockContent(String title, String description) {
+        StringBuilder content = new StringBuilder();
+        content.append("<h2>").append(title).append("</h2>\n\n");
+        
+        if (description != null && !description.trim().isEmpty()) {
+            content.append("<p><strong>摘要：</strong>").append(description).append("</p>\n\n");
+        }
+        
+        content.append("<p>这是一篇由AI模拟生成的测试文章。在实际环境中，这里会显示由DeepSeek AI生成的完整文章内容。</p>\n\n");
+        content.append("<h3>第一部分：引言</h3>\n\n");
+        content.append("<p>").append(title).append("是一个非常有意义的话题。本文将从多个角度进行探讨，帮助读者更好地理解和掌握相关知识。</p>\n\n");
+        content.append("<h3>第二部分：核心内容</h3>\n\n");
+        content.append("<p>在这一部分，我们将深入分析主题的关键要素。首先，我们需要了解基本概念和背景信息。其次，我们将探讨实践中的应用场景和案例。</p>\n\n");
+        content.append("<h3>第三部分：实践建议</h3>\n\n");
+        content.append("<p>基于以上分析，我们提出以下几点建议：第一，建立系统化的学习框架；第二，注重实践与理论相结合；第三，持续跟进最新发展动态。</p>\n\n");
+        content.append("<h3>结语</h3>\n\n");
+        content.append("<p>希望本文能够为您提供有价值的参考信息。如果您有任何疑问或建议，欢迎在评论区交流讨论。</p>");
+        
+        return content.toString();
     }
 }

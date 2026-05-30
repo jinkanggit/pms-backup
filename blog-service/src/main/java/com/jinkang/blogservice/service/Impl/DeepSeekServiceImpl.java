@@ -12,9 +12,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
 import javax.annotation.Resource;
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,12 +29,24 @@ public class DeepSeekServiceImpl implements DeepSeekService {
     private static final String DEFAULT_BASE_URL = "https://api.deepseek.com";
     private static final String DEFAULT_MODEL = "deepseek-chat";
     private static final Double DEFAULT_TEMPERATURE = 0.7;
-    private static final Integer DEFAULT_MAX_TOKENS = 2048;
+    private static final Integer DEFAULT_MAX_TOKENS = 4096;
 
     @Resource
     private SystemConfigService systemConfigService;
 
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate;
+
+    public DeepSeekServiceImpl() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory() {
+            @Override
+            protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                super.prepareConnection(connection, httpMethod);
+                connection.setConnectTimeout(10000); // 连接超时10秒
+                connection.setReadTimeout(60000); // 读取超时60秒
+            }
+        };
+        this.restTemplate = new RestTemplate(factory);
+    }
 
     @Override
     public boolean isEnabled() {
