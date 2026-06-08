@@ -1,8 +1,9 @@
 package com.jinkang.blogservice.shiro;
 
 import com.jinkang.blogservice.entity.User;
+import com.jinkang.blogservice.model.UserModel;
 import com.jinkang.blogservice.service.UserService;
-import com.jinkang.blogservice.util.MD5Util;
+import com.jinkang.blogservice.util.PasswordUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.shiro.authc.*;
 import org.apache.shiro.authz.AuthorizationInfo;
@@ -22,18 +23,6 @@ public class MyShiroRealm extends AuthorizingRealm {
     protected AuthorizationInfo doGetAuthorizationInfo(PrincipalCollection principalCollection) {
         log.info("开始查询数据库！");
         SimpleAuthorizationInfo authorizationInfo = new SimpleAuthorizationInfo();
-
-        // 查询用户名称 & 添加角色和权限
-//        String name = (String) principalCollection.getPrimaryPrincipal();
-//        User user = userService.getUserByUserName(name);
-//        List<String> roleNameList = new ArrayList<>();
-//        List<String> permissionNameList = new ArrayList<>();
-//        for (Role role : user.getRoles()) {
-//            roleNameList.add(role.getRoleName());
-//            for (Permission permission : role.getPermissions()) {
-//                permissionNameList.add(role.getRoleName() + ":" + permission.getPermissionName());
-//            }
-//        }
 
         // 模拟数据库查询出来的用户角色
         String rolePermission = "/admin";
@@ -59,14 +48,38 @@ public class MyShiroRealm extends AuthorizingRealm {
         //通过userName从数据库中查找 User对象
         User user = userService.getUserByUserName(userName);
 
-        String s = MD5Util.MD5(passWord);
-        if (user == null || !user.getPassWord().equalsIgnoreCase(s)) {
+        if (user == null) {
             throw new AccountException("用户名或密码不正确！");
+        }
+
+        // 使用PasswordUtil校验密码（兼容MD5和BCrypt）
+        if (!PasswordUtil.checkPassword(passWord, user.getPassWord())) {
+            throw new AccountException("用户名或密码不正确！");
+        }
+
+        // 如果是旧版MD5密码，自动迁移为BCrypt
+        if (PasswordUtil.isLegacyMD5(user.getPassWord())) {
+            try {
+                String newBCryptHash = PasswordUtil.encrypt(passWord);
+                UserModel userModel = new UserModel();
+                userModel.setId(user.getId());
+                userModel.setUserName(user.getUserName());
+                userModel.setPassWord(newBCryptHash);
+                userModel.setEmail(user.getEmail());
+                userModel.setLastLoginTime(user.getLastLoginTime());
+                userModel.setPhone(user.getPhone());
+                userModel.setNickname(user.getNickname());
+                userModel.setAvatar(user.getAvatar());
+                userService.updateUser(userModel);
+                log.info("用户 {} 的密码已从MD5自动迁移为BCrypt", userName);
+            } catch (Exception e) {
+                log.warn("密码迁移失败，不影响登录: {}", e.getMessage());
+            }
         }
 
         SimpleAuthenticationInfo authorizationInfo = new SimpleAuthenticationInfo(
                 user.getUserName(),
-                user.getPassWord(),
+                authenticationToken.getCredentials(),
                 null,
                 getName()
         );

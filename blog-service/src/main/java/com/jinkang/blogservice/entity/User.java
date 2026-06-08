@@ -50,15 +50,14 @@ public class User extends IDEntity {
     private String nickname;
 
     /**
-     * 微信OpenId
-     */
-    @Column(name = "wechat_open_id")
-    private String wechatOpenId;
-
-    /**
      * 设备Token (用于应用推送)
      */
     @Column(name = "device_token")
     private String deviceToken;
+
+    /**
+     * 头像URL
+     */
+    private String avatar;
 
 }

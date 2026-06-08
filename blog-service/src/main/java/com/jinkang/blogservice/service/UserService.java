@@ -1,7 +1,9 @@
 package com.jinkang.blogservice.service;
 
+import com.jinkang.blogservice.config.page.PageResult;
 import com.jinkang.blogservice.entity.User;
 import com.jinkang.blogservice.model.UserModel;
+import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
 
@@ -13,6 +15,11 @@ public interface UserService {
      * 查询所有用户列表
      */
     List<User> findAll();
+
+    /**
+     * 分页查询用户列表
+     */
+    PageResult<User> getUserPage(PageRequest pageRequest);
 
     /**
      * 添加用户

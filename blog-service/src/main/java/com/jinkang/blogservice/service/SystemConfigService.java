@@ -24,4 +24,8 @@ public interface SystemConfigService {
     boolean isConfigEnabled(String configKey);
 
     void initializeDefaultConfigs();
+
+    void ensureLoginConfigsExist();
+
+    void ensureOssConfigsExist();
 }

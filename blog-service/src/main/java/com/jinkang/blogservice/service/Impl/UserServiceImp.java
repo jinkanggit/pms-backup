@@ -1,11 +1,13 @@
 package com.jinkang.blogservice.service.Impl;
 
+import com.jinkang.blogservice.config.page.PageResult;
 import com.jinkang.blogservice.entity.User;
 import com.jinkang.blogservice.model.UserModel;
 import com.jinkang.blogservice.repository.UserRepository;
 import com.jinkang.blogservice.service.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
@@ -35,6 +37,12 @@ public class UserServiceImp implements UserService {
 
     public List<User> findAll() {
         return userRepository.findAll();
+    }
+
+    @Override
+    public PageResult<User> getUserPage(PageRequest pageRequest) {
+        org.springframework.data.domain.Page<User> page = userRepository.findAll(pageRequest);
+        return new PageResult<>(page.getContent(), pageRequest, page.getTotalElements());
     }
 
     @Override

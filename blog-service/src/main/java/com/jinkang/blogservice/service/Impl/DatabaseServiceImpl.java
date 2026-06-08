@@ -219,6 +219,113 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
     }
 
+    @Override
+    @Transactional
+    public boolean restoreMySQLDatabase(String sqlFileName) {
+        String filePath = "./backup/" + sqlFileName;
+        File file = new File(filePath);
+        if (!file.exists()) {
+            log.error("备份文件不存在: {}", filePath);
+            return false;
+        }
+        // 恢复前自动备份
+        log.info("恢复前自动备份...");
+        backupMySQLDatabase();
+        return executeRestore(filePath);
+    }
+
+    @Override
+    @Transactional
+    public boolean restoreFromUploadedFile(String tempFilePath) {
+        File file = new File(tempFilePath);
+        if (!file.exists()) {
+            log.error("上传的SQL文件不存在: {}", tempFilePath);
+            return false;
+        }
+        // 恢复前自动备份
+        log.info("恢复前自动备份...");
+        backupMySQLDatabase();
+        boolean result = executeRestore(tempFilePath);
+        // 恢复后删除临时文件
+        file.delete();
+        return result;
+    }
+
+    private boolean executeRestore(String sqlFilePath) {
+        log.info("========== 开始执行数据库恢复 ==========");
+        log.info("恢复文件路径: {}", sqlFilePath);
+        try {
+            String databaseName = extractDatabaseName(databaseUrl);
+            if (databaseName == null) {
+                log.error("无法从URL中提取数据库名: {}", databaseUrl);
+                return false;
+            }
+
+            String mysqlPath = findMysqlPath();
+            if (mysqlPath == null) {
+                log.error("未找到mysql命令");
+                return false;
+            }
+            log.info("找到mysql: {}", mysqlPath);
+
+            String command = String.format("%s -u%s -p%s %s < %s",
+                    mysqlPath, user, password, databaseName, sqlFilePath);
+            log.info("执行恢复命令");
+
+            ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
+            processBuilder.redirectErrorStream(true);
+            Process process = processBuilder.start();
+
+            String output = readStream(process.getInputStream());
+            if (!output.isEmpty()) {
+                log.info("命令输出: {}", output);
+            }
+
+            int exitCode = process.waitFor();
+            log.info("恢复命令退出码: {}", exitCode);
+
+            if (exitCode == 0) {
+                log.info("========== 数据库恢复成功 ==========");
+                return true;
+            } else {
+                log.error("========== 数据库恢复失败，退出码: {} ==========", exitCode);
+                return false;
+            }
+        } catch (Exception e) {
+            log.error("========== 数据库恢复异常 ==========", e);
+            return false;
+        }
+    }
+
+    private String findMysqlPath() {
+        String[] possiblePaths = {
+            "/usr/local/mysql/bin/mysql",
+            "/usr/bin/mysql",
+            "/usr/local/bin/mysql",
+            "/opt/homebrew/bin/mysql",
+            "mysql"
+        };
+        for (String path : possiblePaths) {
+            if (path.equals("mysql")) {
+                try {
+                    ProcessBuilder pb = new ProcessBuilder("bash", "-c", "which mysql");
+                    Process p = pb.start();
+                    int exitCode = p.waitFor();
+                    if (exitCode == 0) {
+                        String output = readStream(p.getInputStream()).trim();
+                        if (!output.isEmpty()) return output;
+                    }
+                } catch (Exception e) {
+                    continue;
+                }
+            } else {
+                File file = new File(path);
+                if (file.exists() && file.canExecute()) return path;
+            }
+        }
+        return null;
+    }
+
     private void appendLog(String message) {
         backupLogBuilder.append(message).append("\n");
         log.info(message);

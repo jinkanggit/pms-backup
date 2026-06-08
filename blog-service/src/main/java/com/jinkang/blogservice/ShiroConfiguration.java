@@ -1,21 +1,20 @@
 package com.jinkang.blogservice;
 
 
-import com.jinkang.blogservice.config.RedisConfig;
 import com.jinkang.blogservice.shiro.MySessionManager;
 import com.jinkang.blogservice.shiro.MyShiroRealm;
+import com.jinkang.blogservice.shiro.ShiroLoginFilter;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.shiro.authc.credential.HashedCredentialsMatcher;
 import org.apache.shiro.mgt.SecurityManager;
 import org.apache.shiro.session.mgt.SessionManager;
+import org.apache.shiro.session.mgt.eis.MemorySessionDAO;
 import org.apache.shiro.spring.security.interceptor.AuthorizationAttributeSourceAdvisor;
 import org.apache.shiro.spring.web.ShiroFilterFactoryBean;
 import org.apache.shiro.web.mgt.DefaultWebSecurityManager;
-import org.crazycake.shiro.RedisSessionDAO;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import javax.annotation.Resource;
+import javax.servlet.Filter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,15 +22,17 @@ import java.util.Map;
 @Slf4j
 public class ShiroConfiguration {
 
-    @Resource
-    private RedisConfig redisConfig;
-
     @Bean
     public ShiroFilterFactoryBean shiroFilter(SecurityManager securityManager) {
         log.info("ShiroConfiguration.shirFilter()");
 
         ShiroFilterFactoryBean shiroFilterFactoryBean = new ShiroFilterFactoryBean();
         shiroFilterFactoryBean.setSecurityManager(securityManager);
+
+        // 注册自定义认证过滤器，未登录时返回JSON而非302重定向
+        Map<String, Filter> filters = new LinkedHashMap<>();
+        filters.put("authc", new ShiroLoginFilter());
+        shiroFilterFactoryBean.setFilters(filters);
 
         //拦截器
         Map<String, String> filterChainDefinitionMap = new LinkedHashMap<>();
@@ -41,14 +42,28 @@ public class ShiroConfiguration {
         filterChainDefinitionMap.put("/user/logout", "anon");
         filterChainDefinitionMap.put("/static/**", "anon");
         filterChainDefinitionMap.put("/user/login", "anon");
-        filterChainDefinitionMap.put("/user/create", "anon");
 
+        // 上传文件访问路径（图片/头像/背景图展示需要）
         filterChainDefinitionMap.put("/blog/uploadFile/articles/**", "anon");
-        filterChainDefinitionMap.put("/article/upload", "anon");
-        filterChainDefinitionMap.put("/database/download/**", "anon");
-        filterChainDefinitionMap.put("/api/ai/**", "anon");
-        filterChainDefinitionMap.put("/api/system/config/**", "anon");
-        filterChainDefinitionMap.put("/api/system/scheduled-task/**", "anon");
+        filterChainDefinitionMap.put("/blog/uploadFile/login/**", "anon");
+        filterChainDefinitionMap.put("/blog/uploadFile/avatar/**", "anon");
+        filterChainDefinitionMap.put("/uploadFile/articles/**", "anon");
+        filterChainDefinitionMap.put("/uploadFile/login/**", "anon");
+        filterChainDefinitionMap.put("/uploadFile/avatar/**", "anon");
+
+        // 登录页背景图配置（登录页未认证时需要读取）
+        filterChainDefinitionMap.put("/api/system/config/value/login.background.image", "anon");
+        filterChainDefinitionMap.put("/api/system/config/value/login.background.enabled", "anon");
+
+        // 以下接口需要认证才能访问（移除匿名访问配置）
+        // /user/create - 仅管理员可创建用户
+        // /article/upload - 需要登录后上传
+        // /database/download/** - 数据库备份下载需认证
+        // /api/ai/** - AI接口需认证，防止费用滥用
+        // /api/system/config/** - 系统配置含敏感信息需认证
+        // /api/system/scheduled-task/** - 定时任务管理需认证
+        // /api/task-log/** - 任务日志需认证
+        // /rss/** - RSS管理需认证
 
         filterChainDefinitionMap.put("/**", "authc");
         //配置shiro默认登录界面地址，前后端分离中登录界面跳转应由前端路由控制，后台仅返回json数据
@@ -61,23 +76,6 @@ public class ShiroConfiguration {
     }
 
     /**
-     * 凭证匹配器
-     * （由于我们的密码校验交给Shiro的SimpleAuthenticationInfo进行处理了
-     * ）
-     *
-     * @return
-     */
-    @Bean
-    public HashedCredentialsMatcher hashedCredentialsMatcher() {
-        HashedCredentialsMatcher hashedCredentialsMatcher = new HashedCredentialsMatcher();
-        //散列算法:这里使用MD5算法;
-        hashedCredentialsMatcher.setHashAlgorithmName("md5");
-        //散列的次数，比如散列两次，相当于 md5(md5(""));
-        hashedCredentialsMatcher.setHashIterations(1);
-        return hashedCredentialsMatcher;
-    }
-
-    /**
      * 创建 Realm
      *
      * @Bean 的作用： 将该方法返回的对象放入spring容器
@@ -85,8 +83,8 @@ public class ShiroConfiguration {
     @Bean
     public MyShiroRealm myShiroRealm() {
         MyShiroRealm myShiroRealm = new MyShiroRealm();
-        // 告诉realm,使用credentialsMatcher加密算法类来验证密文
-        myShiroRealm.setCredentialsMatcher(hashedCredentialsMatcher());
+        // 密码校验在MyShiroRealm.doGetAuthenticationInfo中通过PasswordUtil处理
+        // 不再使用HashedCredentialsMatcher
         return myShiroRealm;
     }
 
@@ -94,7 +92,7 @@ public class ShiroConfiguration {
     public SecurityManager securityManager() {
         DefaultWebSecurityManager securityManager = new DefaultWebSecurityManager();
         securityManager.setRealm(myShiroRealm());
-        // 自定义session管理 使用redis
+        // 自定义session管理
         securityManager.setSessionManager(sessionManager());
         return securityManager;
     }
@@ -105,21 +103,12 @@ public class ShiroConfiguration {
         MySessionManager mySessionManager = new MySessionManager();
         mySessionManager.setSessionIdUrlRewritingEnabled(false);
         mySessionManager.setSessionValidationSchedulerEnabled(true);
-        mySessionManager.setSessionDAO(redisSeesionDao());
+        // session超时时间：30分钟（单位：毫秒）
+        mySessionManager.setGlobalSessionTimeout(1800000);
+        // 使用内存存储Session
+        mySessionManager.setSessionDAO(new MemorySessionDAO());
 
         return mySessionManager;
-    }
-
-    /**
-     * session 缓存 redis实现
-     *
-     * @return
-     */
-    @Bean
-    public RedisSessionDAO redisSeesionDao() {
-        RedisSessionDAO redisSessionDAO = new RedisSessionDAO();
-        redisSessionDAO.setRedisManager(redisConfig.redisManager());
-        return redisSessionDAO;
     }
 
     /**

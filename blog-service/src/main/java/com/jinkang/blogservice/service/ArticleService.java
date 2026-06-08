@@ -15,11 +15,6 @@ import java.util.Map;
 public interface ArticleService {
 
     /**
-     * 初始化数据
-     */
-    void init();
-
-    /**
      * 获取所有的文章（分页）
      *
      * @return
@@ -61,6 +56,16 @@ public interface ArticleService {
      * 文件上传
      */
     String uploadFile(MultipartFile file);
+
+    /**
+     * 按文章ID上传文件
+     */
+    String uploadFileWithArticleId(MultipartFile file, Integer articleId);
+
+    /**
+     * 上传文件到指定目录
+     */
+    String uploadFileToCategory(MultipartFile file, String category);
 
     /**
      * 音频文件上传

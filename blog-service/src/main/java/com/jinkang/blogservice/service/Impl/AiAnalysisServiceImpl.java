@@ -16,9 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
@@ -36,7 +37,14 @@ public class AiAnalysisServiceImpl implements AiAnalysisService {
     @Resource
     private BookmarkTagRepository bookmarkTagRepository;
 
-    private final Map<String, AiAnalysisResult> aiResultCache = new ConcurrentHashMap<>();
+    // LRU缓存：accessOrder=true按访问顺序排列，removeEldestEntry自动淘汰最久未访问的条目
+    private final Map<String, AiAnalysisResult> aiResultCache =
+            Collections.synchronizedMap(new LinkedHashMap<String, AiAnalysisResult>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, AiAnalysisResult> eldest) {
+                    return size() > MAX_CACHE_SIZE;
+                }
+            });
     private volatile ProgressInfo aiProgress = ProgressInfo.idle();
     private final AtomicInteger aiCurrentIndex = new AtomicInteger(0);
 
@@ -93,9 +101,6 @@ public class AiAnalysisServiceImpl implements AiAnalysisService {
             AiAnalysisResult analysisResult = parseAiResult(result);
             if (analysisResult != null) {
                 aiResultCache.put(normalizedUrl, analysisResult);
-                if (aiResultCache.size() > MAX_CACHE_SIZE) {
-                    evictOldestCache();
-                }
                 applyAnalysisResult(bookmark, analysisResult);
             }
         }
@@ -114,7 +119,7 @@ public class AiAnalysisServiceImpl implements AiAnalysisService {
 
     @Override
     public Map<String, Object> getCacheInfo() {
-        Map<String, Object> info = new ConcurrentHashMap<>();
+        Map<String, Object> info = new java.util.HashMap<>();
         info.put("cacheSize", aiResultCache.size());
         info.put("maxCacheSize", MAX_CACHE_SIZE);
         return info;
@@ -252,13 +257,5 @@ public class AiAnalysisServiceImpl implements AiAnalysisService {
             }
         }
         log.info("书签 {} AI分析完成", bookmark.getId());
-    }
-
-    private void evictOldestCache() {
-        if (!aiResultCache.isEmpty()) {
-            String oldestKey = aiResultCache.keySet().iterator().next();
-            aiResultCache.remove(oldestKey);
-            log.debug("缓存已满，移除最旧条目: {}", oldestKey);
-        }
     }
 }

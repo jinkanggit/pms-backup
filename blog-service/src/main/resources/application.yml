@@ -33,15 +33,6 @@ spring:
 
   profiles:
     active: dev
-  redis:
-    host: 127.0.0.1
-    port: 6379
-    timeout: 300
-    password:
-  data:
-    redis:
-      repositories:
-        enabled: false
 
 logging:
   config: classpath:logback-spring-dev.xml
@@ -49,13 +40,21 @@ logging:
 upload:
   local:
     path: /tmp/personal-blog/uploadFile/
-    url: http://localhost:8080/blog/blog/uploadFile/
+    url: http://localhost:8080/blog/uploadFile/
+
 
 oss:
   endpoint: https://oss-cn-chengdu.aliyuncs.com
   bucket-name: personal-blog-2024
   access-key-id: your-access-key-id
   access-key-secret: your-access-key-secret
+
+rss:
+  fetch:
+    default-interval-minutes: 60
+    connect-timeout-seconds: 15
+    read-timeout-seconds: 30
+    max-entries-per-feed: 200
 
 server:
   port: 8080

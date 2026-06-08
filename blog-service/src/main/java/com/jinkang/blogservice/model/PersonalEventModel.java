@@ -34,6 +34,8 @@ public class PersonalEventModel {
 
     private Integer recurrenceInterval;
 
+    private LocalDateTime recurrenceEndDate;
+
     private ReminderTypeEnum reminderType;
 
     private Integer reminderMinutesBefore;

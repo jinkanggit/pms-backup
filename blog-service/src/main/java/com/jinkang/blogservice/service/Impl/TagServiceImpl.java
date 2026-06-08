@@ -2,9 +2,11 @@ package com.jinkang.blogservice.service.Impl;
 
 import cn.hutool.core.lang.Assert;
 import com.jinkang.blogservice.config.page.PageResult;
+import com.jinkang.blogservice.entity.ArticleTagEntity;
 import com.jinkang.blogservice.entity.Tag;
 import com.jinkang.blogservice.model.StatisticsWordCloudVO;
 import com.jinkang.blogservice.model.TagModel;
+import com.jinkang.blogservice.repository.ArticleTagRepository;
 import com.jinkang.blogservice.repository.TagRepository;
 import com.jinkang.blogservice.service.TagService;
 import com.jinkang.blogservice.util.PageUtil;
@@ -15,8 +17,8 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Random;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,6 +26,9 @@ public class TagServiceImpl implements TagService {
 
     @Resource
     private TagRepository tagRepository;
+
+    @Resource
+    private ArticleTagRepository articleTagRepository;
 
     @Override
     public PageResult<Tag> getTagPage(PageRequest page) {
@@ -101,20 +106,31 @@ public class TagServiceImpl implements TagService {
         List<StatisticsWordCloudVO> list = new ArrayList<>();
         List<Tag> tags = tagRepository.findAll();
 
-        for (Tag t : tags) {
-            int n = ((int) (Math.random() * (100 - 0))) + 0;
-            StatisticsWordCloudVO cloud = new StatisticsWordCloudVO();
-            Random rng = new Random();
-            int red = rng.nextInt(256);
-            int green = rng.nextInt(256);
-            int blue = rng.nextInt(256);
-            String colorString = String.format("rgb(%d, %d, %d, %.2f)", red, green, blue, 0.12f);
+        // 预定义一组美观的颜色
+        String[] colors = {
+            "#409EFF", "#67C23A", "#E6A23C", "#F56C6C", "#909399",
+            "#00D1B2", "#7952B3", "#FF6B6B", "#4ECDC4", "#45B7D1",
+            "#96CEB4", "#FFEAA7", "#DDA0DD", "#98D8C8", "#F7DC6F"
+        };
 
-            cloud.setBgColor(colorString);
+        // 统计每个标签的文章数量
+        List<ArticleTagEntity> allArticleTags = articleTagRepository.findAll();
+        Map<Integer, Long> tagCountMap = allArticleTags.stream()
+            .collect(Collectors.groupingBy(ArticleTagEntity::getTagId, Collectors.counting()));
+
+        for (int i = 0; i < tags.size(); i++) {
+            Tag t = tags.get(i);
+            long count = tagCountMap.getOrDefault(t.getId(), 0L);
+
+            StatisticsWordCloudVO cloud = new StatisticsWordCloudVO();
+            String color = colors[i % colors.length];
             cloud.setTagName(t.getTagName());
-            String hexColor = String.format("#%02X%02X%02X", red, green, blue);
-            cloud.setColor(hexColor);
-            cloud.setValue(String.valueOf(n));
+            cloud.setColor(color);
+            int r = Integer.parseInt(color.substring(1, 3), 16);
+            int g = Integer.parseInt(color.substring(3, 5), 16);
+            int b = Integer.parseInt(color.substring(5, 7), 16);
+            cloud.setBgColor(String.format("rgba(%d, %d, %d, 0.12)", r, g, b));
+            cloud.setValue(String.valueOf(count));
             list.add(cloud);
         }
 

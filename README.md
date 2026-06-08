@@ -53,6 +53,25 @@ mvn spring-boot:run
 
 访问 `http://localhost:8080/blog/swagger-ui/index.html` 查看完整的 API 文档
 
+## 部署注意事项
+
+### Nginx 反向代理与 SSE 流式输出
+
+AI 聊天功能使用 SSE（Server-Sent Events）实现流式输出。生产环境部署时，如果使用 Nginx 反向代理，**必须禁用 SSE 响应的缓冲**，否则流式输出会变成一次性返回。
+
+在 Nginx 配置中为 SSE 接口添加 `proxy_buffering off;`：
+
+```nginx
+location /blog/api/ai/chat/stream {
+    proxy_pass http://backend;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_set_header Connection '';
+    proxy_http_version 1.1;
+    chunked_transfer_encoding off;
+}
+```
+
 ## 已知问题
 
 ### MD5 密码加密大小写问题

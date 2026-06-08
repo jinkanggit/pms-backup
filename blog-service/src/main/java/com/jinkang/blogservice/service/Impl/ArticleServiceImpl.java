@@ -21,6 +21,7 @@ import com.jinkang.blogservice.repository.TagRepository;
 import com.jinkang.blogservice.service.ArticleService;
 import com.jinkang.blogservice.service.DeepSeekService;
 import com.jinkang.blogservice.service.EmailService;
+import com.jinkang.blogservice.service.QiniuOssService;
 import com.jinkang.blogservice.util.FileUtils;
 import com.jinkang.blogservice.util.FileValidator;
 import com.jinkang.blogservice.util.PageUtil;
@@ -29,15 +30,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.shiro.SecurityUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.annotation.PostConstruct;
+import javax.persistence.criteria.Predicate;
 import javax.annotation.Resource;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 
 @Service
@@ -73,63 +79,54 @@ public class ArticleServiceImpl implements ArticleService {
     @Resource
     private DeepSeekService deepSeekService;
 
-    Map<Integer, Article> articleMap = new LinkedHashMap<>();
+    @Resource
+    private QiniuOssService qiniuOssService;
 
-    @Override
-    @PostConstruct
-    public void init() {
-        List<Article> articleList = articleRepository.findAll();
-        try {
-            for (Article article : articleList) {
-                articleMap.put(article.getId(), article);
-            }
-            log.info("最近的十条文章已缓存完毕！");
-        } catch (Exception e) {
-            log.error("文章缓存加载失败！失败原因:{}", e.getMessage());
-        }
-    }
+    @Resource
+    private Executor asyncExecutor;
 
     @Override
     public PageResult<ArticleModel> getArticlePage(ArticleQuery articleQuery) {
-        List<Article> allArticles = articleRepository.findAll();
-        
-        List<Article> filteredArticles = allArticles.stream()
-                .filter(article -> {
-                    if (!StrUtil.isBlank(articleQuery.getTitle()) && 
-                        !article.getTitle().toLowerCase().contains(articleQuery.getTitle().toLowerCase())) {
-                        return false;
-                    }
-                    if (articleQuery.getCategoryId() != null && 
-                        !articleQuery.getCategoryId().equals(article.getCategoryId())) {
-                        return false;
-                    }
-                    if (!StrUtil.isEmptyIfStr(articleQuery.getArtStatus()) && 
-                        !articleQuery.getArtStatus().equals(article.getArtStatus())) {
-                        return false;
-                    }
-                    return true;
-                })
-                .sorted(Comparator.comparing(Article::getUpdateTime).reversed())
-                .collect(Collectors.toList());
+        final ArticleQuery query = articleQuery != null ? articleQuery : new ArticleQuery();
 
-        int offset = PageUtil.getOffset(articleQuery.getPage() <= 0 ? 0 : articleQuery.getPage() - 1, articleQuery.getSize()).intValue();
-        int limit = articleQuery.getSize();
-        
-        List<Article> pageArticles = new ArrayList<>();
-        for (int i = offset; i < Math.min(offset + limit, filteredArticles.size()); i++) {
-            pageArticles.add(filteredArticles.get(i));
-        }
+        // 使用Specification动态构建查询条件，由数据库完成过滤+排序+分页
+        Specification<Article> spec = (root, criteriaQuery, criteriaBuilder) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (!StrUtil.isBlank(query.getTitle())) {
+                predicates.add(criteriaBuilder.like(criteriaBuilder.lower(root.get("title")),
+                        "%" + query.getTitle().toLowerCase() + "%"));
+            }
+            if (query.getCategoryId() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("categoryId"), query.getCategoryId()));
+            }
+            if (query.getArtStatus() != null) {
+                predicates.add(criteriaBuilder.equal(root.get("artStatus"), query.getArtStatus()));
+            }
+            return criteriaBuilder.and(predicates.toArray(new Predicate[0]));
+        };
 
-        List<ArticleModel> articleModels = pageArticles.stream()
+        int page = query.getPage() <= 0 ? 0 : query.getPage() - 1;
+        int size = query.getSize() <= 0 ? 10 : query.getSize();
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updateTime"));
+
+        Page<Article> articlePage = articleRepository.findAll(spec, pageable);
+
+        List<ArticleModel> articleModels = articlePage.getContent().stream()
                 .map(article -> transformArticle(article.getId(), article))
                 .collect(Collectors.toList());
 
-        return new PageResult<>(articleModels, Pageable.ofSize(articleQuery.getSize()), (long) filteredArticles.size());
+        return new PageResult<>(articleModels, pageable, articlePage.getTotalElements());
     }
 
     @Override
     @Transactional
     public void saveOrUpdateArticle(ArticleQuery articleQuery) {
+        // 获取旧文章信息（更新时用于对比图片变化）
+        Article oldArticle = null;
+        if (articleQuery.getArticleId() != null) {
+            oldArticle = articleRepository.findById(articleQuery.getArticleId()).orElse(null);
+        }
+
         Article article = new Article();
         if (articleQuery.getArticleId() != null) {
             article.setId(articleQuery.getArticleId());
@@ -203,14 +200,14 @@ public class ArticleServiceImpl implements ArticleService {
         }
 
         if (articleQuery.getArticleId() != null) {
-            List<ArticleTagEntity> allTags = articleTagRepository.findAll();
-            List<ArticleTagEntity> toDelete = allTags.stream()
-                    .filter(t -> articleQuery.getArticleId().equals(t.getArticleId()))
-                    .collect(Collectors.toList());
-            articleTagRepository.deleteAll(toDelete);
+            List<ArticleTagEntity> existingTags = articleTagRepository.findByArticleId(articleQuery.getArticleId());
+            articleTagRepository.deleteAll(existingTags);
         }
 
         Article saveArticle = articleRepository.saveAndFlush(article);
+
+        // 将draft目录中的图片迁移到文章目录
+        migrateDraftImages(saveArticle);
 
         if (tagIds.size() > 0) {
             List<ArticleTagEntity> articleTagEntities = new ArrayList<>();
@@ -222,7 +219,11 @@ public class ArticleServiceImpl implements ArticleService {
             }
             articleTagRepository.saveAll(articleTagEntities);
         }
-        this.init();
+
+        // 清理旧图片：对比新旧封面图和内容中的图片
+        if (oldArticle != null) {
+            cleanupOldImages(oldArticle, articleQuery);
+        }
 
         if (Boolean.TRUE.equals(articleQuery.getSendToYoudao()) && 
             articleQuery.getYoudaoEmail() != null && 
@@ -237,7 +238,7 @@ public class ArticleServiceImpl implements ArticleService {
             saveArticle.setEmailSendStatus(1);
             articleRepository.saveAndFlush(saveArticle);
             
-            new Thread(() -> {
+            asyncExecutor.execute(() -> {
                 try {
                     Thread.sleep(1000);
                     Article savedArticle = articleRepository.findById(articleId).orElse(null);
@@ -251,7 +252,7 @@ public class ArticleServiceImpl implements ArticleService {
                 } catch (Exception e) {
                     log.error("异步发送至有道云笔记失败: {}", e.getMessage());
                 }
-            }).start();
+            });
         }
     }
 
@@ -460,7 +461,6 @@ public class ArticleServiceImpl implements ArticleService {
     public void updateArticle(ArticleQuery articleQuery) {
         Article article = new ObjectMapper().convertValue(articleQuery, Article.class);
         articleRepository.saveAndFlush(article);
-        articleMap.put(article.getId(), article);
     }
 
     @Override
@@ -468,23 +468,28 @@ public class ArticleServiceImpl implements ArticleService {
         Optional<Article> articleOpt = articleRepository.findById(articleId);
         if (articleOpt.isPresent()) {
             Article article = articleOpt.get();
+            // 删除封面图
             String imageUrl = article.getImageUrl();
             if (imageUrl != null && !imageUrl.isEmpty()) {
                 deleteFile(imageUrl);
             }
+            // 删除文章内容中的图片
+            deleteContentImages(article.getContent());
+            // 删除OSS中该文章的整个目录
+            if (qiniuOssService.isEnabled()) {
+                qiniuOssService.deleteByPrefix("articles/" + articleId + "/");
+            }
         }
         articleRepository.deleteById(articleId);
-        articleMap.remove(articleId);
     }
 
     @Override
     public ArticleModel findById(Integer articleId) {
-        Article article = articleMap.get(articleId);
-        if (article == null) {
-            Article art = articleRepository.getById(articleId);
-            return transformArticle(articleId, art);
+        Article art = articleRepository.findById(articleId).orElse(null);
+        if (art == null) {
+            return null;
         }
-        return transformArticle(articleId, article);
+        return transformArticle(articleId, art);
     }
 
     private ArticleModel transformArticle(Integer articleId, Article art) {
@@ -505,17 +510,13 @@ public class ArticleServiceImpl implements ArticleService {
         articleModel.setCommentableId(art.getCommentableId());
         articleModel.setTotalWords(art.getTotalWords());
 
-        List<Tag> tagList = new ArrayList<>();
-        List<ArticleTagEntity> allTags = articleTagRepository.findAll();
-        List<Integer> tagIds = allTags.stream()
-                .filter(t -> articleId.equals(t.getArticleId()))
+        // 按articleId查询标签关联，避免全表加载
+        List<ArticleTagEntity> articleTags = articleTagRepository.findByArticleId(articleId);
+        List<Integer> tagIds = articleTags.stream()
                 .map(ArticleTagEntity::getTagId)
                 .collect(Collectors.toList());
-        
-        for (Integer tagId : tagIds) {
-            Optional<Tag> tag = tagRepository.findById(tagId);
-            tag.ifPresent(tagList::add);
-        }
+
+        List<Tag> tagList = tagIds.isEmpty() ? Collections.emptyList() : tagRepository.findByIdIn(tagIds);
 
         articleModel.setTagList(tagList);
         articleModel.setTagNameList(tagList.stream().map(Tag::getTagName).collect(Collectors.toList()));
@@ -525,23 +526,40 @@ public class ArticleServiceImpl implements ArticleService {
     @Override
     public String uploadFile(MultipartFile file) {
         FileValidator.validateImageFile(file);
-        return doUploadFile(file);
+        return doUploadFile(file, ARTICLE);
+    }
+
+    @Override
+    public String uploadFileWithArticleId(MultipartFile file, Integer articleId) {
+        FileValidator.validateImageFile(file);
+        // 按文章ID存储，格式: articles/{articleId}/ 或 articles/draft/
+        String category = (articleId != null) ? "articles/" + articleId + "/" : "articles/draft/";
+        return doUploadFile(file, category);
+    }
+
+    @Override
+    public String uploadFileToCategory(MultipartFile file, String category) {
+        FileValidator.validateImageFile(file);
+        return doUploadFile(file, category);
     }
 
     public String uploadAudioFile(MultipartFile file) {
         FileValidator.validateAudioFile(file);
-        return doUploadFile(file);
+        return doUploadFile(file, "audio/");
     }
 
-    private String doUploadFile(MultipartFile file) {
+    private String doUploadFile(MultipartFile file, String category) {
+        if (qiniuOssService.isEnabled()) {
+            return qiniuOssService.upload(file, category);
+        }
         try {
             String md5 = FileUtils.getMd5(file.getInputStream());
             String extName = FileUtils.getExtName(file.getOriginalFilename());
             String fileName = md5 + extName;
-            if (!exists(ARTICLE + fileName)) {
-                upload(ARTICLE, fileName, file.getInputStream());
+            if (!exists(category + fileName)) {
+                upload(category, fileName, file.getInputStream());
             }
-            return getFileAccessUrl(ARTICLE + fileName);
+            return getFileAccessUrl(category + fileName);
         } catch (Exception e) {
             e.printStackTrace();
             log.error("文件上传失败");
@@ -553,6 +571,10 @@ public class ArticleServiceImpl implements ArticleService {
     public void deleteFile(String filePath) {
         try {
             if (filePath != null && !filePath.isEmpty()) {
+                if (qiniuOssService.isEnabled() && filePath.startsWith("http")) {
+                    qiniuOssService.delete(filePath);
+                    return;
+                }
                 String relativePath = filePath;
                 if (filePath.contains(localUrl)) {
                     relativePath = filePath.substring(filePath.indexOf(localUrl) + localUrl.length());
@@ -759,5 +781,151 @@ public class ArticleServiceImpl implements ArticleService {
         content.append("<p>希望本文能够为您提供有价值的参考信息。如果您有任何疑问或建议，欢迎在评论区交流讨论。</p>");
         
         return content.toString();
+    }
+
+    /**
+     * 清理旧图片：对比新旧封面图和内容中的图片，删除不再使用的
+     */
+    private void cleanupOldImages(Article oldArticle, ArticleQuery newArticleQuery) {
+        // 1. 封面图变化时删除旧封面
+        String oldCover = oldArticle.getImageUrl();
+        String newCover = newArticleQuery.getImageUrl();
+        if (oldCover != null && !oldCover.isEmpty() && !oldCover.equals(newCover)) {
+            deleteFile(oldCover);
+        }
+
+        // 2. 内容中图片变化时删除旧图片
+        Set<String> oldImages = extractImageUrls(oldArticle.getContent());
+        Set<String> newImages = extractImageUrls(newArticleQuery.getContent());
+        // 找出旧内容中有但新内容中没有的图片
+        for (String oldImg : oldImages) {
+            if (!newImages.contains(oldImg)) {
+                deleteFile(oldImg);
+            }
+        }
+    }
+
+    /**
+     * 从文章内容中提取所有图片URL
+     */
+    private Set<String> extractImageUrls(String content) {
+        Set<String> urls = new HashSet<>();
+        if (content == null || content.isEmpty()) {
+            return urls;
+        }
+        // 匹配HTML img标签中的src
+        java.util.regex.Matcher htmlMatcher = java.util.regex.Pattern.compile("<img[^>]+src=\"([^\"]+)\"").matcher(content);
+        while (htmlMatcher.find()) {
+            urls.add(htmlMatcher.group(1));
+        }
+        // 匹配Slate JSON中的url字段
+        java.util.regex.Matcher jsonMatcher = java.util.regex.Pattern.compile("\"url\"\\s*:\\s*\"(http[^\"]+)\"").matcher(content);
+        while (jsonMatcher.find()) {
+            urls.add(jsonMatcher.group(1));
+        }
+        return urls;
+    }
+
+    /**
+     * 删除文章内容中的所有图片
+     */
+    private void deleteContentImages(String content) {
+        Set<String> urls = extractImageUrls(content);
+        for (String url : urls) {
+            deleteFile(url);
+        }
+    }
+
+    /**
+     * 将draft目录中的图片迁移到文章目录，并更新文章中的URL
+     */
+    private void migrateDraftImages(Article article) {
+        String imageUrl = article.getImageUrl();
+        String content = article.getContent();
+        boolean needUpdate = false;
+
+        // 迁移封面图
+        if (imageUrl != null && imageUrl.contains("/articles/draft/")) {
+            String newUrl = moveFileToArticleDir(imageUrl, article.getId());
+            if (newUrl != null) {
+                article.setImageUrl(newUrl);
+                needUpdate = true;
+            }
+        }
+
+        // 迁移内容中的图片
+        if (content != null && content.contains("/articles/draft/")) {
+            // 收集所有draft图片URL
+            Set<String> draftUrls = new HashSet<>();
+            java.util.regex.Matcher htmlMatcher = java.util.regex.Pattern.compile("(https?://[^\"\\s]+/articles/draft/[^\"\\s]+)").matcher(content);
+            while (htmlMatcher.find()) {
+                draftUrls.add(htmlMatcher.group(1));
+            }
+            // 也匹配相对路径
+            java.util.regex.Matcher relMatcher = java.util.regex.Pattern.compile("(/blog/uploadFile/articles/draft/[^\"\\s]+)").matcher(content);
+            while (relMatcher.find()) {
+                draftUrls.add(relMatcher.group(1));
+            }
+
+            // 逐个迁移并替换URL
+            for (String draftUrl : draftUrls) {
+                String newUrl = moveFileToArticleDir(draftUrl, article.getId());
+                if (newUrl != null) {
+                    content = content.replace(draftUrl, newUrl);
+                    needUpdate = true;
+                }
+            }
+            article.setContent(content);
+        }
+
+        if (needUpdate) {
+            articleRepository.saveAndFlush(article);
+        }
+    }
+
+    /**
+     * 将文件从draft目录移动到文章目录
+     * @return 新的URL，如果迁移失败返回null
+     */
+    private String moveFileToArticleDir(String oldUrl, Integer articleId) {
+        try {
+            // 提取文件名
+            String fileName = oldUrl.substring(oldUrl.lastIndexOf("/") + 1);
+            // 去掉签名参数（如果有）
+            if (fileName.contains("?")) {
+                fileName = fileName.substring(0, fileName.indexOf("?"));
+            }
+            String newCategory = "articles/" + articleId + "/";
+
+            if (qiniuOssService.isEnabled() && oldUrl.startsWith("http")) {
+                // OSS: 移动文件到新目录
+                String oldKey = "articles/draft/" + fileName;
+                String newKey = newCategory + fileName;
+
+                qiniuOssService.move(oldKey, newKey);
+
+                // 返回新URL（私有空间需要签名）
+                String newUrl = qiniuOssService.getDomain() + newKey;
+                return qiniuOssService.signUrl(newUrl);
+            } else {
+                // 本地存储：移动文件
+                String oldPath = localPath + "articles/draft/" + fileName;
+                String newDir = localPath + newCategory;
+                String newPath = newDir + fileName;
+
+                File oldFile = new File(oldPath);
+                if (oldFile.exists()) {
+                    File dir = new File(newDir);
+                    if (!dir.exists()) dir.mkdirs();
+                    if (oldFile.renameTo(new File(newPath))) {
+                        return localUrl + newCategory + fileName;
+                    }
+                }
+                return null;
+            }
+        } catch (Exception e) {
+            log.error("迁移draft图片失败: {}", e.getMessage());
+            return null;
+        }
     }
 }

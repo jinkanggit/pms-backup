@@ -42,9 +42,6 @@ public class ReminderServiceImpl implements ReminderService {
                 }
                 sendEmailReminder(event, emailToSend);
                 break;
-            case WECHAT:
-                sendWechatReminder(event, null);
-                break;
             case APP_PUSH:
                 sendAppPushReminder(event, null);
                 break;
@@ -177,35 +174,6 @@ public class ReminderServiceImpl implements ReminderService {
     }
 
     @Override
-    public void sendWechatReminder(PersonalEvent event, String openId) {
-        log.info("========== 准备发送微信提醒 ==========");
-
-        boolean wechatEnabled = systemConfigService.isConfigEnabled("wechat.enabled");
-        if (!wechatEnabled) {
-            log.info("微信功能未启用，请先在系统配置中开启");
-            return;
-        }
-
-        String appId = systemConfigService.getConfigValue("wechat.appId");
-        String appSecret = systemConfigService.getConfigValue("wechat.appSecret");
-        String templateId = systemConfigService.getConfigValue("wechat.templateId");
-
-        if (isEmpty(appId) || isEmpty(appSecret)) {
-            log.warn("微信配置不完整，请检查系统配置中的 wechat.appId 和 wechat.appSecret");
-            return;
-        }
-
-        log.info("========== 发送微信模板消息 ==========");
-        log.info("AppId: {}, 模板ID: {}, OpenId: {}", appId, templateId, openId);
-
-        // TODO: 集成微信模板消息接口
-        // 获取access_token
-        // 调用发送模板消息接口
-
-        log.info("微信消息发送成功（或模拟发送）");
-    }
-
-    @Override
     public void sendAppPushReminder(PersonalEvent event, String deviceToken) {
         log.info("========== 准备发送应用推送 ==========");
         log.info("TODO: 应用推送服务尚未集成");
@@ -217,14 +185,11 @@ public class ReminderServiceImpl implements ReminderService {
                 !isEmpty(systemConfigService.getConfigValue("sms.aliyun.accessKeyId"));
         boolean emailConfigured = systemConfigService.isConfigEnabled("email.enabled") &&
                 !isEmpty(systemConfigService.getConfigValue("email.smtp.host"));
-        boolean wechatConfigured = systemConfigService.isConfigEnabled("wechat.enabled") &&
-                !isEmpty(systemConfigService.getConfigValue("wechat.appId"));
 
         log.info("短信服务配置状态: {}", smsConfigured);
         log.info("邮件服务配置状态: {}", emailConfigured);
-        log.info("微信服务配置状态: {}", wechatConfigured);
 
-        return smsConfigured || emailConfigured || wechatConfigured;
+        return smsConfigured || emailConfigured;
     }
 
     private boolean isEmpty(String str) {

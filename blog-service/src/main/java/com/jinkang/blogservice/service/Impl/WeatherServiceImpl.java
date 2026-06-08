@@ -35,6 +35,7 @@ public class WeatherServiceImpl implements WeatherService {
 
     private static final String CONFIG_KEY_WEATHER_API_URL = "weather.seniverse.apiUrl";
     private static final String CONFIG_KEY_WEATHER_API_KEY = "weather.seniverse.apiKey";
+    private static final String CONFIG_KEY_WEATHER_CITY = "weather.seniverse.city";
 
     @Override
     public WeatherVO getCurrentWeather() {
@@ -42,7 +43,7 @@ public class WeatherServiceImpl implements WeatherService {
         try {
             String apiUrl = getWeatherApiUrl();
             String apiKey = getWeatherApiKey();
-            String location = DEFAULT_LOCATION;
+            String location = getWeatherCity();
 
             // 获取实时天气
             String nowUrl = apiUrl + String.format(SENIVERSE_WEATHER_NOW_URL_SUFFIX, apiKey, location);
@@ -91,6 +92,15 @@ public class WeatherServiceImpl implements WeatherService {
         }
         // 如果没有配置，使用默认地址
         return "https://api.seniverse.com";
+    }
+
+    private String getWeatherCity() {
+        Optional<String> city = systemConfigService.getConfigByKey(CONFIG_KEY_WEATHER_CITY)
+                .map(SystemConfig::getConfigValue);
+        if (city.isPresent() && !city.get().isEmpty()) {
+            return city.get();
+        }
+        return DEFAULT_LOCATION;
     }
 
     private String getClientIp() {
@@ -186,14 +196,14 @@ public class WeatherServiceImpl implements WeatherService {
                 }
             }
 
-            weatherVO.setLocation(DEFAULT_LOCATION);
+            weatherVO.setLocation(getWeatherCity());
         } catch (Exception e) {
             log.error("解析心知天气响应失败: {}", e.getMessage(), e);
             weatherVO.setTemperature(25.0);
             weatherVO.setHumidity(45);
             weatherVO.setWindspeed(12.0);
             weatherVO.setWeathercode(0);
-            weatherVO.setLocation(DEFAULT_LOCATION);
+            weatherVO.setLocation(getWeatherCity());
             weatherVO.setForecast(new ArrayList<>());
         }
         return weatherVO;

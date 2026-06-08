@@ -5,6 +5,7 @@ import com.jinkang.blogservice.model.ArticleModel;
 import com.jinkang.blogservice.query.ArticleQuery;
 import com.jinkang.blogservice.query.PageRequestApi;
 import com.jinkang.blogservice.service.ArticleService;
+import com.jinkang.blogservice.service.QiniuOssService;
 import com.jinkang.blogservice.util.JsonResult;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -26,6 +27,9 @@ public class ArticleController {
     @Resource
     ArticleService articleService;
 
+    @Resource
+    QiniuOssService qiniuOssService;
+
     /**
      * 文章列表
      *
@@ -36,6 +40,10 @@ public class ArticleController {
     @PostMapping("/list")
     public JsonResult<Object> listPage(@RequestBody @Valid PageRequestApi<ArticleQuery> articleBO) {
         PageResult<ArticleModel> articleList = articleService.getArticlePage(articleBO.getBody());
+        // 给七牛云图片URL补签名
+        if (articleList.getResult() != null) {
+            articleList.getResult().forEach(a -> a.setImageUrl(qiniuOssService.signUrl(a.getImageUrl())));
+        }
         return JsonResult.success(articleList);
     }
 
@@ -85,6 +93,9 @@ public class ArticleController {
     @PostMapping("/getArticle")
     public JsonResult<Object> getArticleById(int id) {
         ArticleModel article = articleService.findById(id);
+        if (article != null) {
+            article.setImageUrl(qiniuOssService.signUrl(article.getImageUrl()));
+        }
         return JsonResult.success(article);
     }
 
@@ -92,12 +103,14 @@ public class ArticleController {
      * 上传网站logo封面
      *
      * @param file
+     * @param articleId 文章ID，新建文章时可为空
      * @return 返回logo地址
      */
     @ApiOperation(value = "上传网站logo封面")
     @PostMapping("upload")
-    public JsonResult<String> uploadImg(@RequestParam(value = "file") MultipartFile file) {
-        String s = articleService.uploadFile(file);
+    public JsonResult<String> uploadImg(@RequestParam(value = "file") MultipartFile file,
+                                        @RequestParam(value = "articleId", required = false) Integer articleId) {
+        String s = articleService.uploadFileWithArticleId(file, articleId);
         return JsonResult.success(s);
     }
 
@@ -105,12 +118,14 @@ public class ArticleController {
      * 上传封面图片
      *
      * @param file
+     * @param articleId 文章ID，新建文章时可为空
      * @return 返回封面图片地址
      */
     @ApiOperation(value = "上传封面图片")
     @PostMapping("/upload/cover")
-    public JsonResult<String> uploadCover(@RequestParam(value = "file") MultipartFile file) {
-        String s = articleService.uploadFile(file);
+    public JsonResult<String> uploadCover(@RequestParam(value = "file") MultipartFile file,
+                                          @RequestParam(value = "articleId", required = false) Integer articleId) {
+        String s = articleService.uploadFileWithArticleId(file, articleId);
         return JsonResult.success(s);
     }
 

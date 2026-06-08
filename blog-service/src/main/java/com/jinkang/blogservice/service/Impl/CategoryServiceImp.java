@@ -2,9 +2,11 @@ package com.jinkang.blogservice.service.Impl;
 
 import com.jinkang.blogservice.config.page.PageResult;
 import com.jinkang.blogservice.dto.CategoryTreeDTO;
+import com.jinkang.blogservice.entity.Article;
 import com.jinkang.blogservice.entity.Category;
 import com.jinkang.blogservice.model.CategoryModel;
 import com.jinkang.blogservice.query.CategoryQuery;
+import com.jinkang.blogservice.repository.ArticleRepository;
 import com.jinkang.blogservice.repository.CategroyRepository;
 import com.jinkang.blogservice.service.CategoryService;
 import com.jinkang.blogservice.util.PageUtil;
@@ -16,13 +18,18 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Service
 public class CategoryServiceImp implements CategoryService {
 
     @Resource
     private CategroyRepository categroyRepository;
+
+    @Resource
+    private ArticleRepository articleRepository;
 
     @Override
     public PageResult<Category> getCategoryPage(PageRequest pageRequest) {
@@ -88,7 +95,22 @@ public class CategoryServiceImp implements CategoryService {
 
     @Override
     public List<ProportionOfCategories> getProportionOfCategories() {
-        return new ArrayList<>();
+        List<ProportionOfCategories> result = new ArrayList<>();
+        List<Category> categories = categroyRepository.findAll();
+
+        List<Article> allArticles = articleRepository.findAll();
+        Map<Integer, Long> categoryCountMap = allArticles.stream()
+            .filter(a -> a.getCategoryId() != null)
+            .collect(Collectors.groupingBy(Article::getCategoryId, Collectors.counting()));
+
+        for (Category category : categories) {
+            ProportionOfCategories item = new ProportionOfCategories();
+            item.setName(category.getCategoryName());
+            item.setValue(categoryCountMap.getOrDefault(category.getCategoryId(), 0L));
+            result.add(item);
+        }
+
+        return result;
     }
 
     @Override

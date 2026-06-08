@@ -6,6 +6,7 @@ import com.jinkang.blogservice.model.ProgressInfo;
 import com.jinkang.blogservice.repository.BookmarkRepository;
 import com.jinkang.blogservice.repository.BookmarkSettingRepository;
 import com.jinkang.blogservice.service.BookmarkCheckService;
+import com.jinkang.blogservice.service.TaskExecutionLogService;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -42,6 +43,9 @@ public class BookmarkCheckServiceImpl implements BookmarkCheckService {
 
     @Resource
     private OkHttpClient okHttpClient;
+
+    @Resource
+    private TaskExecutionLogService taskExecutionLogService;
 
     private OkHttpClient timeoutClient;
 
@@ -82,63 +86,75 @@ public class BookmarkCheckServiceImpl implements BookmarkCheckService {
     }
 
     private void runCheckAllBookmarks() {
+        long startTime = System.currentTimeMillis();
         int intervalHours = getCheckIntervalHours();
         LocalDateTime threshold = LocalDateTime.now().minusHours(intervalHours);
-        
+
         log.info("开始批量检测书签可用性，检测间隔: {} 小时", intervalHours);
-        
+
         Pageable pageable = PageRequest.of(0, BATCH_SIZE);
         List<Bookmark> bookmarksToCheck;
-        
+
         AtomicInteger totalChecked = new AtomicInteger(0);
         AtomicInteger successCount = new AtomicInteger(0);
         AtomicInteger failCount = new AtomicInteger(0);
         AtomicInteger totalCount = new AtomicInteger(0);
-        
-        List<Bookmark> allBookmarks = new ArrayList<>();
-        do {
-            bookmarksToCheck = bookmarkRepository.findNeedCheck(threshold, pageable);
-            if (bookmarksToCheck.isEmpty()) {
-                break;
-            }
-            allBookmarks.addAll(bookmarksToCheck);
-            pageable = PageRequest.of(pageable.getPageNumber() + 1, BATCH_SIZE);
-        } while (!bookmarksToCheck.isEmpty());
-        
-        totalCount.set(allBookmarks.size());
-        checkTotalCount.set(totalCount.get());
-        checkCurrentIndex.set(0);
-        checkProgress = ProgressInfo.running(0, totalCount.get());
-        
-        List<CompletableFuture<Void>> futures = new ArrayList<>();
-        for (Bookmark bookmark : allBookmarks) {
-            CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
-                try {
-                    checkSingleBookmark(bookmark);
-                    int checked = totalChecked.incrementAndGet();
-                    int current = checkCurrentIndex.incrementAndGet();
-                    checkProgress = ProgressInfo.running(current, checkTotalCount.get());
-                    if (Boolean.TRUE.equals(bookmark.getIsActive())) {
-                        successCount.incrementAndGet();
-                    } else {
+
+        try {
+            List<Bookmark> allBookmarks = new ArrayList<>();
+            do {
+                bookmarksToCheck = bookmarkRepository.findNeedCheck(threshold, pageable);
+                if (bookmarksToCheck.isEmpty()) {
+                    break;
+                }
+                allBookmarks.addAll(bookmarksToCheck);
+                pageable = PageRequest.of(pageable.getPageNumber() + 1, BATCH_SIZE);
+            } while (!bookmarksToCheck.isEmpty());
+
+            totalCount.set(allBookmarks.size());
+            checkTotalCount.set(totalCount.get());
+            checkCurrentIndex.set(0);
+            checkProgress = ProgressInfo.running(0, totalCount.get());
+
+            List<CompletableFuture<Void>> futures = new ArrayList<>();
+            for (Bookmark bookmark : allBookmarks) {
+                CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
+                    try {
+                        checkSingleBookmark(bookmark);
+                        int checked = totalChecked.incrementAndGet();
+                        int current = checkCurrentIndex.incrementAndGet();
+                        checkProgress = ProgressInfo.running(current, checkTotalCount.get());
+                        if (Boolean.TRUE.equals(bookmark.getIsActive())) {
+                            successCount.incrementAndGet();
+                        } else {
+                            failCount.incrementAndGet();
+                        }
+                    } catch (Exception e) {
+                        log.error("检测书签失败 ID: {}, 错误: {}", bookmark.getId(), e.getMessage());
+                        int checked = totalChecked.incrementAndGet();
+                        int current = checkCurrentIndex.incrementAndGet();
+                        checkProgress = ProgressInfo.running(current, checkTotalCount.get());
                         failCount.incrementAndGet();
                     }
-                } catch (Exception e) {
-                    log.error("检测书签失败 ID: {}, 错误: {}", bookmark.getId(), e.getMessage());
-                    int checked = totalChecked.incrementAndGet();
-                    int current = checkCurrentIndex.incrementAndGet();
-                    checkProgress = ProgressInfo.running(current, checkTotalCount.get());
-                    failCount.incrementAndGet();
-                }
-            }, executorService);
-            futures.add(future);
+                }, executorService);
+                futures.add(future);
+            }
+
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+            checkProgress = ProgressInfo.completed(totalCount.get());
+
+            log.info("批量检测完成，共检测 {} 个书签，成功: {}, 失败: {}",
+                    totalChecked.get(), successCount.get(), failCount.get());
+
+            if (totalChecked.get() > 0) {
+                long duration = System.currentTimeMillis() - startTime;
+                taskExecutionLogService.logTaskExecution("书签检测", "书签可用性检测", duration, "SUCCESS",
+                        "检测" + totalChecked.get() + "个书签，" + successCount.get() + "个可用，" + failCount.get() + "个不可用", null);
+            }
+        } catch (Exception e) {
+            long duration = System.currentTimeMillis() - startTime;
+            taskExecutionLogService.logTaskExecution("书签检测", "书签可用性检测", duration, "FAILED", null, e.getMessage());
         }
-        
-        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-        checkProgress = ProgressInfo.completed(totalCount.get());
-        
-        log.info("批量检测完成，共检测 {} 个书签，成功: {}, 失败: {}", 
-                totalChecked.get(), successCount.get(), failCount.get());
     }
 
     @Override

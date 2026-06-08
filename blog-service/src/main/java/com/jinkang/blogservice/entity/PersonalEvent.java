@@ -70,6 +70,12 @@ public class PersonalEvent extends AuditingEntity {
     @Column(name = "recurrence_interval")
     private Integer recurrenceInterval;
 
+    @Column(name = "recurrence_end_date")
+    @JsonDeserialize(using = LocalDateTimeDeserializer.class)
+    @JsonSerialize(using = LocalDateTimeSerializer.class)
+    @JsonFormat(timezone = "GMT+8", pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime recurrenceEndDate;
+
     @Column(name = "reminder_type")
     @Enumerated(EnumType.STRING)
     private ReminderTypeEnum reminderType;

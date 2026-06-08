@@ -11,8 +11,6 @@ public interface ReminderService {
 
     void sendEmailReminder(PersonalEvent event, String email);
 
-    void sendWechatReminder(PersonalEvent event, String openId);
-
     void sendAppPushReminder(PersonalEvent event, String deviceToken);
 
     boolean isReminderConfigured();

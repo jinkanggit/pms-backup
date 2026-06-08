@@ -5,7 +5,6 @@ public enum ReminderTypeEnum {
     NONE("不提醒", 0),
     SMS("短信提醒", 1),
     EMAIL("邮件提醒", 2),
-    WECHAT("微信提醒", 3),
     APP_PUSH("应用推送", 4);
 
     private String data;

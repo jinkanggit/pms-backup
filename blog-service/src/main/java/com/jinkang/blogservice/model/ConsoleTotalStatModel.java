@@ -12,4 +12,16 @@ public class ConsoleTotalStatModel {
     private Long tagTotal;
 
     private Long userTotal;
+
+    private Boolean ossEnabled;
+
+    private Long ossUsedMB;
+
+    private Long ossTotalMB;
+    private Long eventPending;
+    private Long eventOverdue;
+    private Long rssUnread;
+    private Long bookmarkTotal;
+    private Long photoTotal;
+    private Long albumTotal;
 }

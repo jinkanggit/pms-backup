@@ -3,6 +3,7 @@ package com.jinkang.blogservice.config;
 import com.jinkang.blogservice.entity.ScheduledTaskConfig;
 import com.jinkang.blogservice.repository.ScheduledTaskConfigRepository;
 import com.jinkang.blogservice.service.ScheduledTaskService;
+import com.jinkang.blogservice.service.TaskExecutionLogService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -28,6 +29,9 @@ public class ScheduledTaskConfiguration implements SchedulingConfigurer {
 
     @Resource
     private ScheduledTaskService scheduledTaskService;
+
+    @Resource
+    private TaskExecutionLogService taskExecutionLogService;
 
     private ScheduledTaskRegistrar taskRegistrar;
     private ScheduledFuture<?> currentTask;
@@ -83,7 +87,15 @@ public class ScheduledTaskConfiguration implements SchedulingConfigurer {
         currentTask = taskRegistrar.getScheduler().schedule(
                 () -> {
                     log.info("定时任务触发: {}", config.getTaskName());
-                    scheduledTaskService.executeScheduledTask();
+                    long startTime = System.currentTimeMillis();
+                    try {
+                        scheduledTaskService.executeScheduledTask();
+                        long duration = System.currentTimeMillis() - startTime;
+                        taskExecutionLogService.logTaskExecution("邮件推送", "每日邮件推送", duration, "SUCCESS", "邮件推送完成", null);
+                    } catch (Exception e) {
+                        long duration = System.currentTimeMillis() - startTime;
+                        taskExecutionLogService.logTaskExecution("邮件推送", "每日邮件推送", duration, "FAILED", null, e.getMessage());
+                    }
                 },
                 new CronTrigger(cronExpression)
         );

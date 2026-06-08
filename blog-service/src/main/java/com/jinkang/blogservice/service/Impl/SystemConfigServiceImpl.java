@@ -113,26 +113,79 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                     createConfig("email.password", "", "email", "邮箱密码", "发送邮件的邮箱密码或授权码", true),
                     createConfig("email.from", "", "email", "发件人地址", "默认发件人邮箱地址", true),
 
-                    createConfig("wechat.enabled", "false", "wechat", "微信服务开关", "控制微信提醒功能是否启用", true),
-                    createConfig("wechat.appId", "", "wechat", "微信AppId", "微信公众平台AppId", true),
-                    createConfig("wechat.appSecret", "", "wechat", "微信AppSecret", "微信公众平台AppSecret", true),
-                    createConfig("wechat.templateId", "", "wechat", "微信模板ID", "消息模板ID", true),
-                    createConfig("wechat.miniProgramId", "", "wechat", "小程序ID", "微信小程序AppId（可选）", true),
-
                     createConfig("ai.deepseek.enabled", "false", "ai", "DeepSeek AI服务开关", "控制DeepSeek AI聊天功能是否启用", true),
                     createConfig("ai.deepseek.apiKey", "", "ai", "DeepSeek API Key", "DeepSeek平台API Key", true),
                     createConfig("ai.deepseek.baseUrl", "https://api.deepseek.com", "ai", "DeepSeek API地址", "DeepSeek API服务地址", true),
                     createConfig("ai.deepseek.model", "deepseek-chat", "ai", "DeepSeek模型", "使用的AI模型名称", true),
                     createConfig("ai.deepseek.temperature", "0.7", "ai", "温度参数", "生成文本的随机性（0-1之间）", true),
                     createConfig("ai.deepseek.maxTokens", "2048", "ai", "最大Token数", "单次回复最大Token数量", true),
+                    createConfig("ai.deepseek.webSearchEnabled", "false", "ai", "联网搜索开关", "启用后AI聊天将先搜索互联网再回答问题", true),
+                    createConfig("ai.deepseek.searchApiKey", "", "ai", "搜索API Key", "七牛云API Key，用于联网搜索（底层百度搜索），免费获取: https://s.qiniu.com/", true),
+                    createConfig("ai.deepseek.searchBaseUrl", "https://api.qnaigc.com/v1", "ai", "搜索API地址", "七牛云百度搜索API地址，默认无需修改", true),
+
+                    // 千问(Qwen)配置
+                    createConfig("ai.qwen.enabled", "false", "ai", "千问AI服务开关", "控制千问AI聊天功能是否启用", true),
+                    createConfig("ai.qwen.apiKey", "", "ai", "千问API Key", "阿里云百炼平台API Key，免费获取: https://bailian.console.aliyun.com/", true),
+                    createConfig("ai.qwen.baseUrl", "https://dashscope.aliyuncs.com/compatible-mode/v1", "ai", "千问API地址", "千问API服务地址（兼容OpenAI格式），默认无需修改", true),
+                    createConfig("ai.qwen.model", "qwen-plus", "ai", "千问模型", "使用的千问模型名称，如qwen-plus、qwen-turbo、qwen-max", true),
+                    createConfig("ai.qwen.temperature", "0.7", "ai", "千问温度参数", "生成文本的随机性（0-1之间）", true),
+                    createConfig("ai.qwen.maxTokens", "2048", "ai", "千问最大Token数", "单次回复最大Token数量", true),
+                    createConfig("ai.qwen.webSearchEnabled", "false", "ai", "千问联网搜索开关", "启用后千问将原生联网搜索（enable_search），无需额外搜索API", true),
+
+                    // 语音识别(ASR)配置 - 使用阿里云DashScope语音识别服务
+                    createConfig("asr.enabled", "false", "asr", "语音识别服务开关", "启用后浏览器不支持Web Speech API时将使用阿里云语音识别（需配置API Key）", true),
+                    createConfig("asr.apiKey", "", "asr", "语音识别API Key", "阿里云百炼平台API Key，与千问共用同一Key。未配置时自动使用千问API Key。获取: https://bailian.console.aliyun.com/", true),
+                    createConfig("asr.baseUrl", "https://dashscope.aliyuncs.com/compatible-mode/v1", "asr", "语音识别API地址", "阿里云DashScope语音识别服务地址（兼容OpenAI格式），默认无需修改", true),
+                    createConfig("asr.model", "paraformer-v2", "asr", "语音识别模型", "使用的语音识别模型，推荐paraformer-v2（中文最优），也可选paraformer-v1、sensevoice-v1", true),
 
                     createConfig("weather.seniverse.enabled", "true", "weather", "心知天气服务开关", "控制心知天气API是否启用", true),
                     createConfig("weather.seniverse.apiUrl", "https://api.seniverse.com", "weather", "心知天气API地址", "心知天气API服务地址", true),
-                    createConfig("weather.seniverse.apiKey", "Swsf3zTzGJqk26hSc", "weather", "心知天气API Key", "心知天气API密钥", true)
+                    createConfig("weather.seniverse.apiKey", "Swsf3zTzGJqk26hSc", "weather", "心知天气API Key", "心知天气API密钥", true),
+
+                    createConfig("login.background.image", "", "login", "登录页背景图", "登录页左侧展示的背景图片URL，支持上传或输入外部URL", true),
+                    createConfig("login.background.enabled", "true", "login", "启用自定义背景图", "启用后登录页将展示自定义背景图，否则使用默认图片", true),
+
+                    // 七牛云OSS配置
+                    createConfig("oss.qiniu.enabled", "false", "oss", "七牛云OSS开关", "启用后文件将上传到七牛云OSS，否则使用本地存储", true),
+                    createConfig("oss.qiniu.accessKey", "", "oss", "AccessKey", "七牛云AccessKey，获取: https://portal.qiniu.com/user/key", true),
+                    createConfig("oss.qiniu.secretKey", "", "oss", "SecretKey", "七牛云SecretKey，获取: https://portal.qiniu.com/user/key", true),
+                    createConfig("oss.qiniu.bucket", "", "oss", "存储空间", "七牛云存储空间(Bucket)名称", true),
+                    createConfig("oss.qiniu.domain", "", "oss", "CDN域名", "七牛云CDN加速域名，如 https://cdn.example.com", true),
+                    createConfig("oss.qiniu.private", "true", "oss", "私有空间", "存储空间是否为私有（访问需要签名），公开空间请设为false", true),
+                    createConfig("oss.qiniu.totalSpaceMB", "1024", "oss", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB", true)
             );
 
             systemConfigRepository.saveAll(defaultConfigs);
             log.info("系统默认配置初始化完成，共{}条配置", defaultConfigs.size());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void ensureLoginConfigsExist() {
+        if (!systemConfigRepository.findByConfigKey("login.background.image").isPresent()) {
+            systemConfigRepository.save(createConfig("login.background.image", "", "login", "登录页背景图", "登录页左侧展示的背景图片URL，支持上传或输入外部URL", true));
+        }
+        if (!systemConfigRepository.findByConfigKey("login.background.enabled").isPresent()) {
+            systemConfigRepository.save(createConfig("login.background.enabled", "true", "login", "启用自定义背景图", "启用后登录页将展示自定义背景图，否则使用默认图片", true));
+        }
+    }
+
+    @Override
+    @Transactional
+    public void ensureOssConfigsExist() {
+        String[][] ossConfigs = {
+                {"oss.qiniu.enabled", "false", "七牛云OSS开关", "启用后文件将上传到七牛云OSS，否则使用本地存储"},
+                {"oss.qiniu.accessKey", "", "AccessKey", "七牛云AccessKey，获取: https://portal.qiniu.com/user/key"},
+                {"oss.qiniu.secretKey", "", "SecretKey", "七牛云SecretKey，获取: https://portal.qiniu.com/user/key"},
+                {"oss.qiniu.bucket", "", "存储空间", "七牛云存储空间(Bucket)名称"},
+                {"oss.qiniu.domain", "", "CDN域名", "七牛云CDN加速域名，如 https://cdn.example.com"},
+                {"oss.qiniu.totalSpaceMB", "1024", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB"}
+        };
+        for (String[] cfg : ossConfigs) {
+            if (!systemConfigRepository.findByConfigKey(cfg[0]).isPresent()) {
+                systemConfigRepository.save(createConfig(cfg[0], cfg[1], "oss", cfg[2], cfg[3], true));
+            }
         }
     }
 
