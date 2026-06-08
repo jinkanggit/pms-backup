@@ -32,7 +32,7 @@ public class RssReadStatService {
     public void recordRead(Integer articleId, Integer readDurationSec, Integer scrollPercent) {
         try {
             Optional<RssArticle> articleOpt = rssArticleRepository.findById(articleId);
-            if (articleOpt.isEmpty()) {
+            if (!articleOpt.isPresent()) {
                 return;
             }
 
