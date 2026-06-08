@@ -31,3 +31,41 @@ build/
 ### VS Code ###
 .vscode/
 /blog/logs/
+
+### Log Files ###
+*.log
+**/*.log
+
+### Text Files ###
+*.txt
+!**/README*.txt
+
+### Backup Files ###
+*.bak
+*.backup
+backup/
+**/backup/
+*.sql
+!**/init.sql
+!**/*_init.sql
+
+### Upload Files ###
+uploadFile/
+**/uploadFile/
+
+### OS Files ###
+.DS_Store
+Thumbs.db
+
+### CodeGraph ###
+.codegraph/
+.codegraph*
+
+### Docker ###
+.Dockerfile.dockerignore
+.dockerignore
+
+### Maven ###
+.mvn/
+mvnw
+mvnw.cmd
