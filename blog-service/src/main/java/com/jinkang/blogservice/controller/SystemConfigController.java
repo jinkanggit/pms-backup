@@ -58,7 +58,14 @@ public class SystemConfigController {
     @ApiOperation("根据类型获取配置")
     @GetMapping("/type/{configType}")
     public JsonResult<List<SystemConfig>> getConfigsByType(@PathVariable String configType) {
-        return JsonResult.success(systemConfigService.getConfigsByType(configType));
+        List<SystemConfig> configs = systemConfigService.getConfigsByType(configType);
+        // 敏感字段脱敏
+        configs.forEach(c -> {
+            if (isSensitiveKey(c.getConfigKey()) && c.getConfigValue() != null && !c.getConfigValue().isEmpty()) {
+                c.setConfigValue(maskSensitiveValue(c.getConfigValue()));
+            }
+        });
+        return JsonResult.success(configs);
     }
 
     @ApiOperation("获取单个配置")
@@ -72,6 +79,11 @@ public class SystemConfigController {
     @ApiOperation("获取配置值")
     @GetMapping("/value/{configKey}")
     public JsonResult<String> getConfigValue(@PathVariable String configKey) {
+        // 敏感配置不返回原始值，防止API密钥等泄露
+        if (isSensitiveKey(configKey)) {
+            String value = systemConfigService.getConfigValue(configKey);
+            return JsonResult.success(value != null && !value.isEmpty() ? maskSensitiveValue(value) : value);
+        }
         String value = systemConfigService.getConfigValue(configKey);
         return JsonResult.success(value);
     }

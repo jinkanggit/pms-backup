@@ -4,6 +4,7 @@ import com.jinkang.blogservice.enumerate.*;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class PersonalEventModel {
@@ -57,4 +58,14 @@ public class PersonalEventModel {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+
+    private List<SubTaskItem> subTasks;
+
+    @Data
+    public static class SubTaskItem {
+        private Integer subTaskId;
+        private String title;
+        private Boolean completed;
+        private Integer sortOrder;
+    }
 }

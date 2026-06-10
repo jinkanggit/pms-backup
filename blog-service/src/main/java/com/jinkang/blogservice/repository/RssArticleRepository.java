@@ -41,8 +41,6 @@ public interface RssArticleRepository extends JpaRepository<RssArticle, Integer>
     @Query("DELETE FROM rss_article WHERE publishedAt < :beforeDate AND isStarred = false")
     int deleteOldArticles(@Param("beforeDate") LocalDateTime beforeDate);
 
-    @Modifying
-    @Transactional
     @Query("SELECT COUNT(a) FROM rss_article a WHERE a.publishedAt < :beforeDate AND a.isStarred = false")
     long countOldArticles(@Param("beforeDate") LocalDateTime beforeDate);
 }

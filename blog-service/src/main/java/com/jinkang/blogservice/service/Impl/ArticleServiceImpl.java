@@ -140,7 +140,12 @@ public class ArticleServiceImpl implements ArticleService {
         article.setUserId(user.getId());
         article.setDescription(articleQuery.getDescription());
         article.setTitle(articleQuery.getTitle());
-        article.setViews(0L);
+        // 更新时保留原浏览量，新建时设为0
+        if (articleQuery.getArticleId() != null && oldArticle != null) {
+            article.setViews(oldArticle.getViews());
+        } else {
+            article.setViews(0L);
+        }
 
         String categoryName = articleQuery.getCategoryName();
         if (StrUtil.isBlank(categoryName) || "未分类".equals(categoryName)) {

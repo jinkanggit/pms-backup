@@ -3,10 +3,12 @@ package com.jinkang.blogservice.service;
 import com.jinkang.blogservice.entity.RssArticle;
 import com.jinkang.blogservice.entity.RssReadRecord;
 import com.jinkang.blogservice.entity.RssReadStat;
+import com.jinkang.blogservice.entity.RssSource;
 import com.jinkang.blogservice.model.RssArticleModel;
 import com.jinkang.blogservice.repository.RssArticleRepository;
 import com.jinkang.blogservice.repository.RssReadRecordRepository;
 import com.jinkang.blogservice.repository.RssReadStatRepository;
+import com.jinkang.blogservice.repository.RssSourceRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +30,9 @@ public class RssReadStatService {
     @Resource
     private RssArticleRepository rssArticleRepository;
 
+    @Resource
+    private RssSourceRepository rssSourceRepository;
+
     @Transactional
     public void recordRead(Integer articleId, Integer readDurationSec, Integer scrollPercent) {
         try {
@@ -37,11 +42,18 @@ public class RssReadStatService {
             }
 
             RssArticle article = articleOpt.get();
-            
+
+            // 获取来源名称：优先从文章取，为空则从订阅源取
+            String sourceName = article.getSourceName();
+            if ((sourceName == null || sourceName.isEmpty()) && article.getSourceId() != null) {
+                sourceName = rssSourceRepository.findById(article.getSourceId())
+                        .map(RssSource::getName).orElse(null);
+            }
+
             RssReadRecord record = new RssReadRecord();
             record.setArticleId(articleId);
             record.setSourceId(article.getSourceId());
-            record.setSourceName(article.getSourceName());
+            record.setSourceName(sourceName);
             record.setArticleTitle(article.getTitle());
             record.setReadDurationSec(readDurationSec);
             record.setScrollPercent(scrollPercent);

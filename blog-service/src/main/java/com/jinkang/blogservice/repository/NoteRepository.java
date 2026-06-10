@@ -18,4 +18,8 @@ public interface NoteRepository extends JpaRepository<Note, Integer>, JpaSpecifi
     List<Note> searchByKeyword(@Param("userId") Integer userId, @Param("keyword") String keyword);
 
     long countByUserIdAndIsDeletedFalse(Integer userId);
+
+    List<Note> findByUserIdAndIsDeletedFalseOrderBySortOrderAscUpdateTimeDesc(Integer userId);
+
+    List<Note> findByFolderId(Integer folderId);
 }

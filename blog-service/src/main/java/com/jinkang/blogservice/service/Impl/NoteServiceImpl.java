@@ -1,10 +1,14 @@
 package com.jinkang.blogservice.service.Impl;
 
 import com.jinkang.blogservice.config.page.PageResult;
-import com.jinkang.blogservice.entity.*;
+import com.jinkang.blogservice.entity.Article;
+import com.jinkang.blogservice.entity.Note;
+import com.jinkang.blogservice.entity.NoteFolder;
 import com.jinkang.blogservice.model.NoteModel;
 import com.jinkang.blogservice.query.NoteQuery;
-import com.jinkang.blogservice.repository.*;
+import com.jinkang.blogservice.repository.ArticleRepository;
+import com.jinkang.blogservice.repository.NoteFolderRepository;
+import com.jinkang.blogservice.repository.NoteRepository;
 import com.jinkang.blogservice.service.NoteService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -18,7 +22,6 @@ import javax.annotation.Resource;
 import javax.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -28,19 +31,13 @@ public class NoteServiceImpl implements NoteService {
     private NoteRepository noteRepository;
 
     @Resource
-    private NoteTagRepository noteTagRepository;
-
-    @Resource
-    private NoteEventRepository noteEventRepository;
-
-    @Resource
-    private CategroyRepository categroyRepository;
-
-    @Resource
-    private TagRepository tagRepository;
+    private NoteFolderRepository noteFolderRepository;
 
     @Resource
     private ArticleRepository articleRepository;
+
+    @Resource
+    private com.jinkang.blogservice.service.UserService userService;
 
     @Override
     public PageResult<NoteModel> getNotePage(NoteQuery query) {
@@ -50,8 +47,8 @@ public class NoteServiceImpl implements NoteService {
             if (query.getUserId() != null) {
                 predicates.add(cb.equal(root.get("userId"), query.getUserId()));
             }
-            if (query.getCategoryId() != null) {
-                predicates.add(cb.equal(root.get("categoryId"), query.getCategoryId()));
+            if (query.getFolderId() != null) {
+                predicates.add(cb.equal(root.get("folderId"), query.getFolderId()));
             }
             if (query.getIsPinned() != null && query.getIsPinned()) {
                 predicates.add(cb.equal(root.get("isPinned"), true));
@@ -63,15 +60,6 @@ public class NoteServiceImpl implements NoteService {
                         cb.like(root.get("contentHtml"), kw)
                 ));
             }
-            if (query.getTagId() != null) {
-                List<Integer> noteIds = noteTagRepository.findByTagId(query.getTagId())
-                        .stream().map(NoteTag::getNoteId).collect(Collectors.toList());
-                if (noteIds.isEmpty()) {
-                    predicates.add(cb.disjunction());
-                } else {
-                    predicates.add(root.get("id").in(noteIds));
-                }
-            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
@@ -81,7 +69,7 @@ public class NoteServiceImpl implements NoteService {
                 Sort.by(Sort.Order.desc("isPinned"), Sort.Order.desc("updateTime"))
         );
         Page<Note> page = noteRepository.findAll(spec, pageRequest);
-        List<NoteModel> models = page.getContent().stream().map(this::entityToModel).collect(Collectors.toList());
+        List<NoteModel> models = page.getContent().stream().map(this::entityToModel).collect(java.util.stream.Collectors.toList());
         return new PageResult<>(models, pageRequest, page.getTotalElements());
     }
 
@@ -102,15 +90,11 @@ public class NoteServiceImpl implements NoteService {
         note.setTitle(model.getTitle() != null ? model.getTitle() : "无标题");
         note.setContent(model.getContent());
         note.setContentHtml(model.getContentHtml());
-        note.setCategoryId(model.getCategoryId());
-        note.setSummary(model.getSummary());
         note.setIsPinned(model.getIsPinned() != null ? model.getIsPinned() : false);
         note.setIsDeleted(false);
+        note.setFolderId(model.getFolderId() != null ? model.getFolderId() : 0);
+        note.setSortOrder(model.getSortOrder() != null ? model.getSortOrder() : 0);
         note = noteRepository.save(note);
-
-        saveNoteTags(note.getId(), model.getTagIdList());
-        saveNoteEvents(note.getId(), model.getLinkedEventIds());
-
         return entityToModel(note);
     }
 
@@ -124,21 +108,10 @@ public class NoteServiceImpl implements NoteService {
         if (model.getTitle() != null) note.setTitle(model.getTitle());
         if (model.getContent() != null) note.setContent(model.getContent());
         if (model.getContentHtml() != null) note.setContentHtml(model.getContentHtml());
-        if (model.getCategoryId() != null) note.setCategoryId(model.getCategoryId());
-        if (model.getSummary() != null) note.setSummary(model.getSummary());
         if (model.getIsPinned() != null) note.setIsPinned(model.getIsPinned());
+        if (model.getFolderId() != null) note.setFolderId(model.getFolderId());
+        if (model.getSortOrder() != null) note.setSortOrder(model.getSortOrder());
         note = noteRepository.save(note);
-
-        if (model.getTagIdList() != null) {
-            noteTagRepository.deleteByNoteId(note.getId());
-            saveNoteTags(note.getId(), model.getTagIdList());
-        }
-        if (model.getLinkedEventIds() != null) {
-            noteEventRepository.findByNoteId(note.getId())
-                    .forEach(ne -> noteEventRepository.delete(ne));
-            saveNoteEvents(note.getId(), model.getLinkedEventIds());
-        }
-
         return entityToModel(note);
     }
 
@@ -160,61 +133,49 @@ public class NoteServiceImpl implements NoteService {
             return null;
         }
         Article article = new Article();
-        article.setTitle(note.getTitle());
+        article.setTitle(note.getTitle() != null ? note.getTitle() : "");
         article.setContent(note.getContentHtml());
         article.setUserId(note.getUserId());
-        article.setCategoryId(note.getCategoryId());
+        // 设置作者名称
+        com.jinkang.blogservice.entity.User user = userService.getUserByUserName(
+                (String) org.apache.shiro.SecurityUtils.getSubject().getPrincipal());
+        if (user != null) {
+            article.setAuthor(user.getUserName());
+        } else {
+            article.setAuthor("");
+        }
         article.setArtStatus(com.jinkang.blogservice.enumerate.ArticleArtStatusEnum.DRAFT);
-        article.setDescription(note.getSummary());
         article.setViews(0L);
+        article.setCategoryId(0);
+        article.setDescription("");
+        article.setImageUrl("");
         article.setTotalWords((long) (note.getContent() != null ? note.getContent().length() : 0));
         articleRepository.save(article);
+        log.info("笔记[id={}]已转为文章[id={}]", noteId, article.getId());
 
-        // 复制标签到文章
-        List<NoteTag> noteTags = noteTagRepository.findByNoteId(noteId);
-        // 文章标签通过 ArticleTag 处理，此处暂不复制
-
+        note.setIsDeleted(true);
+        noteRepository.save(note);
         return entityToModel(note);
     }
 
     @Override
     @Transactional
-    public void linkEvent(Integer noteId, Integer eventId) {
-        List<NoteEvent> existing = noteEventRepository.findByNoteId(noteId).stream()
-                .filter(ne -> ne.getEventId().equals(eventId))
-                .collect(Collectors.toList());
-        if (existing.isEmpty()) {
-            NoteEvent ne = new NoteEvent();
-            ne.setNoteId(noteId);
-            ne.setEventId(eventId);
-            noteEventRepository.save(ne);
+    public void moveNote(Integer noteId, Integer folderId) {
+        Note note = noteRepository.findById(noteId).orElse(null);
+        if (note != null) {
+            note.setFolderId(folderId != null ? folderId : 0);
+            noteRepository.save(note);
         }
     }
 
     @Override
     @Transactional
-    public void unlinkEvent(Integer noteId, Integer eventId) {
-        noteEventRepository.deleteByNoteIdAndEventId(noteId, eventId);
-    }
-
-    private void saveNoteTags(Integer noteId, List<Integer> tagIdList) {
-        if (tagIdList != null) {
-            for (Integer tagId : tagIdList) {
-                NoteTag nt = new NoteTag();
-                nt.setNoteId(noteId);
-                nt.setTagId(tagId);
-                noteTagRepository.save(nt);
-            }
-        }
-    }
-
-    private void saveNoteEvents(Integer noteId, List<Integer> eventIds) {
-        if (eventIds != null) {
-            for (Integer eventId : eventIds) {
-                NoteEvent ne = new NoteEvent();
-                ne.setNoteId(noteId);
-                ne.setEventId(eventId);
-                noteEventRepository.save(ne);
+    public void sortNotes(List<Integer> noteIds) {
+        for (int i = 0; i < noteIds.size(); i++) {
+            Note note = noteRepository.findById(noteIds.get(i)).orElse(null);
+            if (note != null) {
+                note.setSortOrder(i);
+                noteRepository.save(note);
             }
         }
     }
@@ -226,29 +187,16 @@ public class NoteServiceImpl implements NoteService {
         model.setTitle(note.getTitle());
         model.setContent(note.getContent());
         model.setContentHtml(note.getContentHtml());
-        model.setCategoryId(note.getCategoryId());
-        model.setSummary(note.getSummary());
         model.setIsPinned(note.getIsPinned());
+        model.setFolderId(note.getFolderId());
+        model.setSortOrder(note.getSortOrder());
         model.setCreateTime(note.getCreateTime());
         model.setUpdateTime(note.getUpdateTime());
 
-        // 分类名称
-        if (note.getCategoryId() != null) {
-            categroyRepository.findById(note.getCategoryId()).ifPresent(c -> model.setCategoryName(c.getCategoryName()));
+        // 文件夹名称
+        if (note.getFolderId() != null && note.getFolderId() > 0) {
+            noteFolderRepository.findById(note.getFolderId()).ifPresent(f -> model.setFolderName(f.getFolderName()));
         }
-
-        // 标签
-        List<NoteTag> noteTags = noteTagRepository.findByNoteId(note.getId());
-        model.setTagIdList(noteTags.stream().map(NoteTag::getTagId).collect(Collectors.toList()));
-        List<String> tagNames = new ArrayList<>();
-        for (NoteTag nt : noteTags) {
-            tagRepository.findById(nt.getTagId()).ifPresent(t -> tagNames.add(t.getTagName()));
-        }
-        model.setTagNameList(tagNames);
-
-        // 关联事务
-        List<NoteEvent> noteEvents = noteEventRepository.findByNoteId(note.getId());
-        model.setLinkedEventIds(noteEvents.stream().map(NoteEvent::getEventId).collect(Collectors.toList()));
 
         return model;
     }

@@ -60,4 +60,9 @@ public class User extends IDEntity {
      */
     private String avatar;
 
+    /**
+     * 用户角色
+     */
+    private String role;
+
 }

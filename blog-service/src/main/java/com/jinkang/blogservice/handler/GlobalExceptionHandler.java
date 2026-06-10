@@ -4,6 +4,8 @@ import com.jinkang.blogservice.exception.FileUploadException;
 import com.jinkang.blogservice.util.JsonResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -11,6 +13,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.stream.Collectors;
 
 @Slf4j
 @RestControllerAdvice
@@ -26,6 +29,15 @@ public class GlobalExceptionHandler {
     public JsonResult<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e) {
         log.error("文件大小超出限制: {}", e.getMessage());
         return JsonResult.error("文件大小超出限制，请上传小于10MB的文件");
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public JsonResult<Object> handleValidationException(MethodArgumentNotValidException e) {
+        String errors = e.getBindingResult().getFieldErrors().stream()
+                .map(FieldError::getDefaultMessage)
+                .collect(Collectors.joining(", "));
+        log.error("参数校验失败: {}", errors);
+        return JsonResult.error("参数校验失败: " + errors);
     }
 
     @ExceptionHandler(Exception.class)

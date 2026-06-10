@@ -25,15 +25,15 @@ public class Note extends IDEntity {
     @Column(name = "content_html", columnDefinition = "LONGTEXT")
     private String contentHtml;
 
-    @Column(name = "category_id")
-    private Integer categoryId;
-
-    @Column(length = 500)
-    private String summary;
-
     @Column(name = "is_pinned")
     private Boolean isPinned = false;
 
     @Column(name = "is_deleted")
     private Boolean isDeleted = false;
+
+    @Column(name = "folder_id")
+    private Integer folderId;
+
+    @Column(name = "sort_order")
+    private Integer sortOrder = 0;
 }

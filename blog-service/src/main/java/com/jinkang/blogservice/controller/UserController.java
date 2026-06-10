@@ -61,17 +61,17 @@ public class UserController {
             return JsonResult.success(ret);
         } catch (IncorrectCredentialsException e) {
             log.info("login fail {}", e.getMessage());
-            return JsonResult.success(ErrorCodeEnum.NOT_LOGIN);
+            return JsonResult.error("用户名或密码不正确");
         } catch (LockedAccountException e) {
             log.info("login fail {}", e.getMessage());
-            return JsonResult.success(ErrorCodeEnum.ERROR_CODE);
+            return JsonResult.error("账号已被锁定");
         } catch (AuthenticationException e) {
             log.info("login fail {}", e.getMessage());
-            return JsonResult.success(ErrorCodeEnum.USER_NOT_EXIST);
+            return JsonResult.error("用户名或密码不正确");
         } catch (Exception e) {
             e.printStackTrace();
             log.info("login fail {}", e.getMessage());
-            return JsonResult.error(ErrorCodeEnum.ERROR_CODE);
+            return JsonResult.error("登录失败，请稍后重试");
         }
     }
 

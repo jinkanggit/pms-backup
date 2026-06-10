@@ -12,9 +12,7 @@ public class NoteQuery extends PageBase {
 
     private String keyword;
 
-    private Integer categoryId;
-
-    private Integer tagId;
+    private Integer folderId;
 
     private Boolean isPinned;
 }

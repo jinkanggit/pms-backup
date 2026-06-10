@@ -21,14 +21,23 @@ public class MyShiroRealm extends AuthorizingRealm {
 
     @Override
     protected AuthorizationInfo doGetAuthorizationInfo(PrincipalCollection principalCollection) {
-        log.info("开始查询数据库！");
+        String username = (String) principalCollection.getPrimaryPrincipal();
         SimpleAuthorizationInfo authorizationInfo = new SimpleAuthorizationInfo();
 
-        // 模拟数据库查询出来的用户角色
-        String rolePermission = "/admin";
-        authorizationInfo.addRole("admin");
-        authorizationInfo.addStringPermission(rolePermission);
-        log.info("查询数据库结束！");
+        // 从数据库查询用户角色，当前系统为单用户系统，默认赋予admin角色
+        // TODO: 后续支持多角色时，从User实体读取role字段
+        User user = userService.getUserByUserName(username);
+        if (user != null) {
+            String role = user.getRole();
+            if (role == null || role.isEmpty()) {
+                role = "admin"; // 默认角色
+            }
+            authorizationInfo.addRole(role);
+            authorizationInfo.addStringPermission("/" + role);
+        } else {
+            authorizationInfo.addRole("admin");
+            authorizationInfo.addStringPermission("/admin");
+        }
         return authorizationInfo;
     }
 

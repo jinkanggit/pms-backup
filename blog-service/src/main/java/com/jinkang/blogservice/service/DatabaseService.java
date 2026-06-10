@@ -13,6 +13,11 @@ public interface DatabaseService {
      */
     boolean backupMySQLDatabase();
 
+    /**
+     * 异步备份数据库，通过consumer推送进度消息
+     */
+    void backupMySQLDatabaseAsync(java.util.function.Consumer<String> progressConsumer);
+
     PageResult<DatabaseBackupModel> getBackupPage(PageRequest pageRequest);
 
     boolean deleteDbBackup(String sqlFileName);
@@ -21,14 +26,4 @@ public interface DatabaseService {
      * 获取备份日志
      */
     String getBackupLog(String sqlFileName);
-
-    /**
-     * 从已有备份文件恢复数据库
-     */
-    boolean restoreMySQLDatabase(String sqlFileName);
-
-    /**
-     * 从上传的SQL文件恢复数据库
-     */
-    boolean restoreFromUploadedFile(String tempFilePath);
 }

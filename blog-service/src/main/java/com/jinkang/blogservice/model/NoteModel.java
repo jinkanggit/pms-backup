@@ -6,8 +6,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.util.List;
-
 @Getter
 @Setter
 @NoArgsConstructor
@@ -24,17 +22,11 @@ public class NoteModel extends AuditingEntity {
 
     private String contentHtml;
 
-    private Integer categoryId;
-
-    private String categoryName;
-
-    private String summary;
-
     private Boolean isPinned;
 
-    private List<Integer> tagIdList;
+    private Integer folderId;
 
-    private List<String> tagNameList;
+    private String folderName;
 
-    private List<Integer> linkedEventIds;
+    private Integer sortOrder;
 }

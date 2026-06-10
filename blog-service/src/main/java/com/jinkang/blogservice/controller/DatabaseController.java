@@ -14,13 +14,16 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
-
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import com.jinkang.blogservice.entity.DatabaseBackup;
+import com.jinkang.blogservice.repository.DatabaseBackupRepository;
+import com.jinkang.blogservice.service.QiniuOssService;
 import org.springframework.beans.factory.annotation.Autowired;
 import javax.validation.Valid;
 import java.io.File;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.net.URI;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 数据库相关操作
@@ -33,6 +36,51 @@ public class DatabaseController {
 
     @Autowired
     DatabaseService databaseService;
+
+    @Autowired
+    DatabaseBackupRepository databaseBackupRepository;
+
+    @Autowired
+    QiniuOssService qiniuOssService;
+
+    private final ExecutorService backupExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "backup-sse-thread");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * 数据库备份（SSE流式推送进度）
+     */
+    @ApiOperation(value = "数据库备份（SSE进度推送）")
+    @GetMapping(value = "/backup/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter backupStream() {
+        SseEmitter emitter = new SseEmitter(300000L); // 5分钟超时
+
+        backupExecutor.execute(() -> {
+            try {
+                databaseService.backupMySQLDatabaseAsync(message -> {
+                    try {
+                        emitter.send(SseEmitter.event().data(message));
+                    } catch (Exception e) {
+                        emitter.completeWithError(e);
+                    }
+                });
+                emitter.complete();
+            } catch (Exception e) {
+                try {
+                    emitter.send(SseEmitter.event().data(
+                        "{\"step\":\"error\",\"message\":\"备份异常: " + e.getMessage() + "\",\"progress\":0}"));
+                } catch (Exception ignored) {}
+                emitter.completeWithError(e);
+            }
+        });
+
+        emitter.onTimeout(() -> emitter.complete());
+        emitter.onError(e -> emitter.complete());
+
+        return emitter;
+    }
 
     /**
      * 数据库备份
@@ -77,6 +125,7 @@ public class DatabaseController {
 
     /**
      * 下载备份文件
+     * 如果备份文件在OSS中，重定向到签名URL；如果在本地，直接返回文件
      */
     @ApiOperation(value = "下载备份文件")
     @GetMapping("/download/{sqlFileName}")
@@ -85,6 +134,16 @@ public class DatabaseController {
             return ResponseEntity.badRequest().build();
         }
 
+        // 查询备份记录获取保存地址
+        DatabaseBackup backup = databaseBackupRepository.findById(sqlFileName).orElse(null);
+        if (backup != null && backup.getSaveAddr() != null
+                && (backup.getSaveAddr().startsWith("http://") || backup.getSaveAddr().startsWith("https://"))) {
+            // OSS文件，重定向到签名URL
+            String signedUrl = qiniuOssService.signUrl(backup.getSaveAddr());
+            return ResponseEntity.status(302).location(URI.create(signedUrl)).build();
+        }
+
+        // 本地文件
         String filePath = "./backup/" + sqlFileName;
         File file = new File(filePath);
 
@@ -136,45 +195,4 @@ public class DatabaseController {
         return JsonResult.success(databaseService.deleteDbBackup(sqlFileName));
     }
 
-    /**
-     * 从已有备份文件恢复数据库
-     */
-    @ApiOperation(value = "从备份恢复数据库")
-    @PostMapping("/restore/{sqlFileName}")
-    public JsonResult<Object> restoreBackup(@PathVariable String sqlFileName) {
-        if (!isValidFileName(sqlFileName)) {
-            return JsonResult.error("非法文件名");
-        }
-        boolean result = databaseService.restoreMySQLDatabase(sqlFileName);
-        if (result) {
-            return JsonResult.success("数据库恢复成功");
-        }
-        return JsonResult.error("数据库恢复失败");
-    }
-
-    /**
-     * 上传SQL文件恢复数据库
-     */
-    @ApiOperation(value = "上传SQL文件恢复数据库")
-    @PostMapping("/upload-restore")
-    public JsonResult<Object> uploadAndRestore(@RequestParam("file") MultipartFile file) {
-        if (file.isEmpty()) {
-            return JsonResult.error("文件不能为空");
-        }
-        String originalFilename = file.getOriginalFilename();
-        if (originalFilename == null || !originalFilename.endsWith(".sql")) {
-            return JsonResult.error("只能上传.sql文件");
-        }
-        try {
-            Path tempFile = Files.createTempFile("restore_", ".sql");
-            file.transferTo(tempFile.toFile());
-            boolean result = databaseService.restoreFromUploadedFile(tempFile.toString());
-            if (result) {
-                return JsonResult.success("数据库恢复成功");
-            }
-            return JsonResult.error("数据库恢复失败");
-        } catch (Exception e) {
-            return JsonResult.error("文件上传失败: " + e.getMessage());
-        }
-    }
 }

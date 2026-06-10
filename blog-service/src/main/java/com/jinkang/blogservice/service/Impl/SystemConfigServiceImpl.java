@@ -152,7 +152,8 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                     createConfig("oss.qiniu.bucket", "", "oss", "存储空间", "七牛云存储空间(Bucket)名称", true),
                     createConfig("oss.qiniu.domain", "", "oss", "CDN域名", "七牛云CDN加速域名，如 https://cdn.example.com", true),
                     createConfig("oss.qiniu.private", "true", "oss", "私有空间", "存储空间是否为私有（访问需要签名），公开空间请设为false", true),
-                    createConfig("oss.qiniu.totalSpaceMB", "1024", "oss", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB", true)
+                    createConfig("oss.qiniu.totalSpaceMB", "1024", "oss", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB", true),
+                    createConfig("oss.qiniu.backupEnabled", "false", "oss", "数据库备份到OSS", "启用后数据库备份文件将上传到七牛云OSS，否则备份到服务器本地", true)
             );
 
             systemConfigRepository.saveAll(defaultConfigs);
@@ -180,7 +181,8 @@ public class SystemConfigServiceImpl implements SystemConfigService {
                 {"oss.qiniu.secretKey", "", "SecretKey", "七牛云SecretKey，获取: https://portal.qiniu.com/user/key"},
                 {"oss.qiniu.bucket", "", "存储空间", "七牛云存储空间(Bucket)名称"},
                 {"oss.qiniu.domain", "", "CDN域名", "七牛云CDN加速域名，如 https://cdn.example.com"},
-                {"oss.qiniu.totalSpaceMB", "1024", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB"}
+                {"oss.qiniu.totalSpaceMB", "1024", "总空间容量(MB)", "七牛云存储空间总容量，用于首页显示，默认1024MB"},
+                {"oss.qiniu.backupEnabled", "false", "数据库备份到OSS", "启用后数据库备份文件将上传到七牛云OSS，否则备份到服务器本地"}
         };
         for (String[] cfg : ossConfigs) {
             if (!systemConfigRepository.findByConfigKey(cfg[0]).isPresent()) {

@@ -5,6 +5,8 @@ import com.jinkang.blogservice.entity.DatabaseBackup;
 import com.jinkang.blogservice.model.DatabaseBackupModel;
 import com.jinkang.blogservice.repository.DatabaseBackupRepository;
 import com.jinkang.blogservice.service.DatabaseService;
+import com.jinkang.blogservice.service.QiniuOssService;
+import com.jinkang.blogservice.service.SystemConfigService;
 import com.jinkang.blogservice.util.PageUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +25,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 @Service
 public class DatabaseServiceImpl implements DatabaseService {
@@ -39,50 +44,54 @@ public class DatabaseServiceImpl implements DatabaseService {
     @Resource
     private DatabaseBackupRepository databaseBackupRepository;
 
-    private StringBuilder backupLogBuilder = new StringBuilder();
+    @Resource
+    private QiniuOssService qiniuOssService;
+
+    @Resource
+    private SystemConfigService systemConfigService;
 
     @Override
     @Transactional
     public boolean backupMySQLDatabase() {
-        backupLogBuilder = new StringBuilder();
-        appendLog("========== 开始执行数据库备份 ==========");
+        StringBuilder backupLogBuilder = new StringBuilder();
+        appendLog(backupLogBuilder, "========== 开始执行数据库备份 ==========");
         
         boolean result = false;
+        String timeStr = getDataTimeStr();
         try {
             String databaseName = extractDatabaseName(databaseUrl);
             if (databaseName == null) {
-                appendLog("[步骤1失败] 无法从URL中提取数据库名: " + databaseUrl);
-                saveLogToFile(getDataTimeStr());
+                appendLog(backupLogBuilder, "[步骤1失败] 无法从URL中提取数据库名: " + databaseUrl);
+                saveLogToFile(backupLogBuilder, timeStr);
                 return false;
             }
-            appendLog("[步骤1成功] 提取到数据库名: " + databaseName);
+            appendLog(backupLogBuilder, "[步骤1成功] 提取到数据库名: " + databaseName);
 
             String backupDir = "./backup";
             Path backupPath = Paths.get(backupDir);
             if (!Files.exists(backupPath)) {
-                appendLog("备份目录不存在，正在创建: " + backupDir);
+                appendLog(backupLogBuilder, "备份目录不存在，正在创建: " + backupDir);
                 Files.createDirectories(backupPath);
-                appendLog("备份目录创建成功: " + backupDir);
+                appendLog(backupLogBuilder, "备份目录创建成功: " + backupDir);
             } else {
-                appendLog("备份目录已存在: " + backupDir);
+                appendLog(backupLogBuilder, "备份目录已存在: " + backupDir);
             }
 
-            String timeStr = getDataTimeStr();
             String backupFileName = timeStr + "_backup_file.sql";
             String fullBackupPath = backupDir + "/" + backupFileName;
-            appendLog("[步骤3成功] 备份文件路径: " + fullBackupPath);
+            appendLog(backupLogBuilder, "[步骤3成功] 备份文件路径: " + fullBackupPath);
 
             String mysqldumpPath = findMysqldumpPath();
             if (mysqldumpPath == null) {
-                appendLog("[步骤4失败] 未找到mysqldump命令");
-                saveLogToFile(timeStr);
+                appendLog(backupLogBuilder, "[步骤4失败] 未找到mysqldump命令");
+                saveLogToFile(backupLogBuilder, timeStr);
                 return false;
             }
-            appendLog("[步骤4成功] 找到mysqldump: " + mysqldumpPath);
+            appendLog(backupLogBuilder, "[步骤4成功] 找到mysqldump: " + mysqldumpPath);
 
             String command = String.format("%s -u%s -p%s %s -r %s",
                     mysqldumpPath, user, password, databaseName, fullBackupPath);
-            appendLog("[步骤5成功] 备份命令: " + command);
+            appendLog(backupLogBuilder, "[步骤5成功] 备份命令: " + command.replaceAll("-p\\S+", "-p****"));
 
             ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
             processBuilder.redirectErrorStream(true);
@@ -90,64 +99,257 @@ public class DatabaseServiceImpl implements DatabaseService {
 
             String output = readStream(process.getInputStream());
             if (!output.isEmpty()) {
-                appendLog("命令输出内容:\n" + output);
+                appendLog(backupLogBuilder, "命令输出内容:\n" + output);
             } else {
-                appendLog("命令无输出（通常表示执行成功）");
+                appendLog(backupLogBuilder, "命令无输出（通常表示执行成功）");
             }
 
             int exitCode = process.waitFor();
-            appendLog("[步骤8完成] 命令退出码: " + exitCode);
+            appendLog(backupLogBuilder, "[步骤8完成] 命令退出码: " + exitCode);
 
             if (exitCode == 0) {
                 File backupFile = new File(fullBackupPath);
                 if (backupFile.exists()) {
                     long fileSize = backupFile.length();
-                    appendLog("备份文件已生成: " + fullBackupPath);
-                    appendLog("备份文件大小: " + fileSize + " 字节");
+                    appendLog(backupLogBuilder, "备份文件已生成: " + fullBackupPath);
+                    appendLog(backupLogBuilder, "备份文件大小: " + fileSize + " 字节");
 
                     if (fileSize > 0) {
                         result = true;
                         
+                        // 检查是否启用OSS备份
+                        boolean ossBackupEnabled = "true".equalsIgnoreCase(systemConfigService.getConfigValue("oss.qiniu.backupEnabled"));
+                        appendLog(backupLogBuilder, "[OSS配置检查] oss.qiniu.backupEnabled = " + systemConfigService.getConfigValue("oss.qiniu.backupEnabled") + ", 解析结果: " + ossBackupEnabled);
+                        String saveAddr = fullBackupPath;
+                        if (ossBackupEnabled) {
+                            boolean ossEnabled = qiniuOssService.isEnabled();
+                            appendLog(backupLogBuilder, "[OSS配置检查] qiniuOssService.isEnabled() = " + ossEnabled);
+                            if (ossEnabled) {
+                                try {
+                                    byte[] fileBytes = Files.readAllBytes(Paths.get(fullBackupPath));
+                                    appendLog(backupLogBuilder, "[OSS上传中] 开始上传备份文件到OSS, 文件大小: " + fileBytes.length + " 字节, OSS路径: database-backup/" + backupFileName);
+                                    String ossUrl = qiniuOssService.upload(fileBytes, backupFileName, "database-backup/");
+                                    saveAddr = ossUrl;
+                                    appendLog(backupLogBuilder, "[OSS上传成功] 备份文件已上传到OSS: " + ossUrl);
+                                    // 上传成功后删除本地文件
+                                    Files.deleteIfExists(Paths.get(fullBackupPath));
+                                    appendLog(backupLogBuilder, "[本地文件清理] 已删除本地备份文件: " + fullBackupPath);
+                                } catch (Exception e) {
+                                    appendLog(backupLogBuilder, "[OSS上传失败] 将保留本地备份: " + e.getMessage());
+                                    log.error("OSS上传异常详情", e);
+                                }
+                            } else {
+                                appendLog(backupLogBuilder, "[OSS备份跳过] OSS备份开关已开启，但七牛云OSS服务未启用或配置不完整（需在系统配置中开启oss.qiniu.enabled并配置AccessKey/SecretKey/Bucket/Domain），备份文件将保留在本地");
+                            }
+                        } else {
+                            appendLog(backupLogBuilder, "[OSS备份跳过] OSS备份开关未开启，备份文件将保留在本地");
+                        }
+                        
                         DatabaseBackup backup = new DatabaseBackup();
                         backup.setSqlFileName(backupFileName);
-                        backup.setSaveAddr(fullBackupPath);
+                        backup.setSaveAddr(saveAddr);
                         databaseBackupRepository.save(backup);
-                        appendLog("[步骤10成功] 备份记录已保存到数据库");
+                        appendLog(backupLogBuilder, "[步骤10成功] 备份记录已保存到数据库");
                         
-                        appendLog("========== 数据库备份成功 ==========");
+                        appendLog(backupLogBuilder, "========== 数据库备份成功 ==========");
                     } else {
-                        appendLog("[步骤9失败] 备份文件为空");
+                        appendLog(backupLogBuilder, "[步骤9失败] 备份文件为空");
                     }
                 } else {
-                    appendLog("[步骤9失败] 备份文件未生成: " + fullBackupPath);
+                    appendLog(backupLogBuilder, "[步骤9失败] 备份文件未生成: " + fullBackupPath);
                 }
             } else {
-                appendLog("[步骤9失败] 备份命令执行失败，退出码: " + exitCode);
+                appendLog(backupLogBuilder, "[步骤9失败] 备份命令执行失败，退出码: " + exitCode);
                 if (!output.isEmpty()) {
-                    appendLog("错误输出:\n" + output);
+                    appendLog(backupLogBuilder, "错误输出:\n" + output);
                 }
             }
 
         } catch (IOException e) {
-            appendLog("========== 数据库备份异常 - IOException ==========");
-            appendLog("异常信息: " + e.getMessage());
+            appendLog(backupLogBuilder, "========== 数据库备份异常 - IOException ==========");
+            appendLog(backupLogBuilder, "异常信息: " + e.getMessage());
         } catch (InterruptedException e) {
-            appendLog("========== 数据库备份异常 - InterruptedException ==========");
-            appendLog("备份进程被中断");
+            appendLog(backupLogBuilder, "========== 数据库备份异常 - InterruptedException ==========");
+            appendLog(backupLogBuilder, "备份进程被中断");
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            appendLog("========== 数据库备份异常 - 未知异常 ==========");
-            appendLog("异常类型: " + e.getClass().getName());
-            appendLog("异常信息: " + e.getMessage());
+            appendLog(backupLogBuilder, "========== 数据库备份异常 - 未知异常 ==========");
+            appendLog(backupLogBuilder, "异常类型: " + e.getClass().getName());
+            appendLog(backupLogBuilder, "异常信息: " + e.getMessage());
         }
         
         if (!result) {
-            appendLog("========== 数据库备份失败 ==========");
+            appendLog(backupLogBuilder, "========== 数据库备份失败 ==========");
         }
         
-        saveLogToFile(getDataTimeStr());
-        
+        saveLogToFile(backupLogBuilder, timeStr);
+
         return result;
+    }
+
+    @Override
+    public void backupMySQLDatabaseAsync(Consumer<String> progressConsumer) {
+        StringBuilder backupLogBuilder = new StringBuilder();
+        AtomicInteger currentProgress = new AtomicInteger(5);
+        appendLogWithProgress(backupLogBuilder, "========== 开始执行数据库备份 ==========", progressConsumer, "start", 5);
+
+        String timeStr = getDataTimeStr();
+        try {
+            String databaseName = extractDatabaseName(databaseUrl);
+            if (databaseName == null) {
+                appendLogWithProgress(backupLogBuilder, "[步骤1失败] 无法从URL中提取数据库名: " + databaseUrl, progressConsumer, "error", currentProgress.get());
+                saveLogToFile(backupLogBuilder, timeStr);
+                return;
+            }
+            currentProgress.set(10);
+            appendLogWithProgress(backupLogBuilder, "[步骤1成功] 提取到数据库名: " + databaseName, progressConsumer, "extract_db", 10);
+
+            String backupDir = "./backup";
+            Path backupPath = Paths.get(backupDir);
+            if (!Files.exists(backupPath)) {
+                appendLogWithProgress(backupLogBuilder, "备份目录不存在，正在创建: " + backupDir, progressConsumer, "create_dir", 15);
+                Files.createDirectories(backupPath);
+                appendLogWithProgress(backupLogBuilder, "备份目录创建成功: " + backupDir, progressConsumer, "create_dir", 15);
+            } else {
+                appendLogWithProgress(backupLogBuilder, "备份目录已存在: " + backupDir, progressConsumer, "create_dir", 15);
+            }
+
+            String backupFileName = timeStr + "_backup_file.sql";
+            String fullBackupPath = backupDir + "/" + backupFileName;
+            appendLogWithProgress(backupLogBuilder, "[步骤3成功] 备份文件路径: " + fullBackupPath, progressConsumer, "create_dir", 15);
+
+            String mysqldumpPath = findMysqldumpPath();
+            if (mysqldumpPath == null) {
+                appendLogWithProgress(backupLogBuilder, "[步骤4失败] 未找到mysqldump命令", progressConsumer, "error", currentProgress.get());
+                saveLogToFile(backupLogBuilder, timeStr);
+                return;
+            }
+            currentProgress.set(20);
+            appendLogWithProgress(backupLogBuilder, "[步骤4成功] 找到mysqldump: " + mysqldumpPath, progressConsumer, "find_mysqldump", 20);
+
+            String command = String.format("%s -u%s -p%s %s -r %s",
+                    mysqldumpPath, user, password, databaseName, fullBackupPath);
+            appendLogWithProgress(backupLogBuilder, "[步骤5成功] 备份命令: " + command.replaceAll("-p\\S+", "-p****"), progressConsumer, "find_mysqldump", 20);
+
+            ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
+            processBuilder.redirectErrorStream(true);
+            Process process = processBuilder.start();
+
+            // 启动监控线程，每隔2秒检查备份文件大小并推送进度
+            AtomicBoolean dumping = new AtomicBoolean(true);
+            Thread monitorThread = new Thread(() -> {
+                long lastSize = 0;
+                int dumpProgress = 30;
+                while (dumping.get()) {
+                    try {
+                        Thread.sleep(2000);
+                        File backupFile = new File(fullBackupPath);
+                        if (backupFile.exists()) {
+                            long fileSize = backupFile.length();
+                            long sizeMB = fileSize / (1024 * 1024);
+                            if (fileSize > lastSize) {
+                                lastSize = fileSize;
+                                // 根据文件增长估算进度，从30到80
+                                dumpProgress = Math.min(dumpProgress + 5, 80);
+                                currentProgress.set(dumpProgress);
+                                String msg = "正在导出数据... 文件大小: " + sizeMB + " MB";
+                                appendLogWithProgress(backupLogBuilder, msg, progressConsumer, "dumping", dumpProgress);
+                            }
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            });
+            monitorThread.setDaemon(true);
+            monitorThread.start();
+
+            String output = readStream(process.getInputStream());
+            if (!output.isEmpty()) {
+                appendLogWithProgress(backupLogBuilder, "命令输出内容:\n" + output, progressConsumer, "dumping", currentProgress.get());
+            } else {
+                appendLogWithProgress(backupLogBuilder, "命令无输出（通常表示执行成功）", progressConsumer, "dumping", currentProgress.get());
+            }
+
+            int exitCode = process.waitFor();
+            dumping.set(false);
+            monitorThread.join(3000);
+
+            if (exitCode == 0) {
+                currentProgress.set(80);
+                appendLogWithProgress(backupLogBuilder, "[步骤8完成] 命令退出码: " + exitCode, progressConsumer, "dump_done", 80);
+
+                File backupFile = new File(fullBackupPath);
+                if (backupFile.exists()) {
+                    long fileSize = backupFile.length();
+                    appendLogWithProgress(backupLogBuilder, "备份文件已生成: " + fullBackupPath, progressConsumer, "dump_done", 80);
+                    appendLogWithProgress(backupLogBuilder, "备份文件大小: " + fileSize + " 字节", progressConsumer, "dump_done", 80);
+
+                    if (fileSize > 0) {
+                        // 检查是否启用OSS备份
+                        boolean ossBackupEnabled = "true".equalsIgnoreCase(systemConfigService.getConfigValue("oss.qiniu.backupEnabled"));
+                        appendLogWithProgress(backupLogBuilder, "[OSS配置检查] oss.qiniu.backupEnabled = " + systemConfigService.getConfigValue("oss.qiniu.backupEnabled") + ", 解析结果: " + ossBackupEnabled, progressConsumer, "dump_done", 80);
+                        String saveAddr = fullBackupPath;
+                        if (ossBackupEnabled) {
+                            boolean ossEnabled = qiniuOssService.isEnabled();
+                            appendLogWithProgress(backupLogBuilder, "[OSS配置检查] qiniuOssService.isEnabled() = " + ossEnabled, progressConsumer, "dump_done", 80);
+                            if (ossEnabled) {
+                                try {
+                                    currentProgress.set(85);
+                                    byte[] fileBytes = Files.readAllBytes(Paths.get(fullBackupPath));
+                                    appendLogWithProgress(backupLogBuilder, "[OSS上传中] 开始上传备份文件到OSS, 文件大小: " + fileBytes.length + " 字节, OSS路径: database-backup/" + backupFileName, progressConsumer, "oss_uploading", 85);
+                                    String ossUrl = qiniuOssService.upload(fileBytes, backupFileName, "database-backup/");
+                                    saveAddr = ossUrl;
+                                    currentProgress.set(95);
+                                    appendLogWithProgress(backupLogBuilder, "[OSS上传成功] 备份文件已上传到OSS: " + ossUrl, progressConsumer, "oss_done", 95);
+                                    // 上传成功后删除本地文件
+                                    Files.deleteIfExists(Paths.get(fullBackupPath));
+                                    appendLogWithProgress(backupLogBuilder, "[本地文件清理] 已删除本地备份文件: " + fullBackupPath, progressConsumer, "oss_done", 95);
+                                } catch (Exception e) {
+                                    appendLogWithProgress(backupLogBuilder, "[OSS上传失败] 将保留本地备份: " + e.getMessage(), progressConsumer, "error", currentProgress.get());
+                                    log.error("OSS上传异常详情", e);
+                                }
+                            } else {
+                                appendLogWithProgress(backupLogBuilder, "[OSS备份跳过] OSS备份开关已开启，但七牛云OSS服务未启用或配置不完整（需在系统配置中开启oss.qiniu.enabled并配置AccessKey/SecretKey/Bucket/Domain），备份文件将保留在本地", progressConsumer, "dump_done", 80);
+                            }
+                        } else {
+                            appendLogWithProgress(backupLogBuilder, "[OSS备份跳过] OSS备份开关未开启，备份文件将保留在本地", progressConsumer, "dump_done", 80);
+                        }
+
+                        DatabaseBackup backup = new DatabaseBackup();
+                        backup.setSqlFileName(backupFileName);
+                        backup.setSaveAddr(saveAddr);
+                        databaseBackupRepository.save(backup);
+                        appendLogWithProgress(backupLogBuilder, "[步骤10成功] 备份记录已保存到数据库", progressConsumer, "complete", 100);
+                        appendLogWithProgress(backupLogBuilder, "========== 数据库备份成功 ==========", progressConsumer, "complete", 100);
+                    } else {
+                        appendLogWithProgress(backupLogBuilder, "[步骤9失败] 备份文件为空", progressConsumer, "error", currentProgress.get());
+                    }
+                } else {
+                    appendLogWithProgress(backupLogBuilder, "[步骤9失败] 备份文件未生成: " + fullBackupPath, progressConsumer, "error", currentProgress.get());
+                }
+            } else {
+                appendLogWithProgress(backupLogBuilder, "[步骤9失败] 备份命令执行失败，退出码: " + exitCode, progressConsumer, "error", currentProgress.get());
+                if (!output.isEmpty()) {
+                    appendLogWithProgress(backupLogBuilder, "错误输出:\n" + output, progressConsumer, "error", currentProgress.get());
+                }
+            }
+
+        } catch (IOException e) {
+            appendLogWithProgress(backupLogBuilder, "========== 数据库备份异常 - IOException ==========", progressConsumer, "error", currentProgress.get());
+            appendLogWithProgress(backupLogBuilder, "异常信息: " + e.getMessage(), progressConsumer, "error", currentProgress.get());
+        } catch (InterruptedException e) {
+            appendLogWithProgress(backupLogBuilder, "========== 数据库备份异常 - InterruptedException ==========", progressConsumer, "error", currentProgress.get());
+            appendLogWithProgress(backupLogBuilder, "备份进程被中断", progressConsumer, "error", currentProgress.get());
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            appendLogWithProgress(backupLogBuilder, "========== 数据库备份异常 - 未知异常 ==========", progressConsumer, "error", currentProgress.get());
+            appendLogWithProgress(backupLogBuilder, "异常类型: " + e.getClass().getName(), progressConsumer, "error", currentProgress.get());
+            appendLogWithProgress(backupLogBuilder, "异常信息: " + e.getMessage(), progressConsumer, "error", currentProgress.get());
+        }
+
+        saveLogToFile(backupLogBuilder, timeStr);
     }
 
     @Override
@@ -176,9 +378,20 @@ public class DatabaseServiceImpl implements DatabaseService {
             if (backup != null) {
                 String filePath = backup.getSaveAddr();
                 if (filePath != null && !filePath.isEmpty()) {
-                    File file = new File(filePath);
-                    if (file.exists()) {
-                        file.delete();
+                    if (filePath.startsWith("http://") || filePath.startsWith("https://")) {
+                        // OSS文件，从OSS删除
+                        try {
+                            qiniuOssService.delete(filePath);
+                            log.info("OSS备份文件已删除: {}", filePath);
+                        } catch (Exception e) {
+                            log.error("OSS备份文件删除失败: {}", e.getMessage());
+                        }
+                    } else {
+                        // 本地文件
+                        File file = new File(filePath);
+                        if (file.exists()) {
+                            file.delete();
+                        }
                     }
                 }
                 
@@ -219,125 +432,34 @@ public class DatabaseServiceImpl implements DatabaseService {
         }
     }
 
-    @Override
-    @Transactional
-    public boolean restoreMySQLDatabase(String sqlFileName) {
-        String filePath = "./backup/" + sqlFileName;
-        File file = new File(filePath);
-        if (!file.exists()) {
-            log.error("备份文件不存在: {}", filePath);
-            return false;
-        }
-        // 恢复前自动备份
-        log.info("恢复前自动备份...");
-        backupMySQLDatabase();
-        return executeRestore(filePath);
-    }
-
-    @Override
-    @Transactional
-    public boolean restoreFromUploadedFile(String tempFilePath) {
-        File file = new File(tempFilePath);
-        if (!file.exists()) {
-            log.error("上传的SQL文件不存在: {}", tempFilePath);
-            return false;
-        }
-        // 恢复前自动备份
-        log.info("恢复前自动备份...");
-        backupMySQLDatabase();
-        boolean result = executeRestore(tempFilePath);
-        // 恢复后删除临时文件
-        file.delete();
-        return result;
-    }
-
-    private boolean executeRestore(String sqlFilePath) {
-        log.info("========== 开始执行数据库恢复 ==========");
-        log.info("恢复文件路径: {}", sqlFilePath);
-        try {
-            String databaseName = extractDatabaseName(databaseUrl);
-            if (databaseName == null) {
-                log.error("无法从URL中提取数据库名: {}", databaseUrl);
-                return false;
-            }
-
-            String mysqlPath = findMysqlPath();
-            if (mysqlPath == null) {
-                log.error("未找到mysql命令");
-                return false;
-            }
-            log.info("找到mysql: {}", mysqlPath);
-
-            String command = String.format("%s -u%s -p%s %s < %s",
-                    mysqlPath, user, password, databaseName, sqlFilePath);
-            log.info("执行恢复命令");
-
-            ProcessBuilder processBuilder = new ProcessBuilder("bash", "-c", command);
-            processBuilder.redirectErrorStream(true);
-            Process process = processBuilder.start();
-
-            String output = readStream(process.getInputStream());
-            if (!output.isEmpty()) {
-                log.info("命令输出: {}", output);
-            }
-
-            int exitCode = process.waitFor();
-            log.info("恢复命令退出码: {}", exitCode);
-
-            if (exitCode == 0) {
-                log.info("========== 数据库恢复成功 ==========");
-                return true;
-            } else {
-                log.error("========== 数据库恢复失败，退出码: {} ==========", exitCode);
-                return false;
-            }
-        } catch (Exception e) {
-            log.error("========== 数据库恢复异常 ==========", e);
-            return false;
-        }
-    }
-
-    private String findMysqlPath() {
-        String[] possiblePaths = {
-            "/usr/local/mysql/bin/mysql",
-            "/usr/bin/mysql",
-            "/usr/local/bin/mysql",
-            "/opt/homebrew/bin/mysql",
-            "mysql"
-        };
-        for (String path : possiblePaths) {
-            if (path.equals("mysql")) {
-                try {
-                    ProcessBuilder pb = new ProcessBuilder("bash", "-c", "which mysql");
-                    Process p = pb.start();
-                    int exitCode = p.waitFor();
-                    if (exitCode == 0) {
-                        String output = readStream(p.getInputStream()).trim();
-                        if (!output.isEmpty()) return output;
-                    }
-                } catch (Exception e) {
-                    continue;
-                }
-            } else {
-                File file = new File(path);
-                if (file.exists() && file.canExecute()) return path;
-            }
-        }
-        return null;
-    }
-
-    private void appendLog(String message) {
-        backupLogBuilder.append(message).append("\n");
+    private void appendLog(StringBuilder logBuilder, String message) {
+        logBuilder.append(message).append("\n");
         log.info(message);
     }
 
-    private void saveLogToFile(String timeStr) {
+    private void appendLogWithProgress(StringBuilder logBuilder, String message, Consumer<String> progressConsumer, String step, int progress) {
+        logBuilder.append(message).append("\n");
+        log.info(message);
+        String json = "{\"step\":\"" + step + "\",\"message\":\"" + escapeJson(message) + "\",\"progress\":" + progress + "}";
+        progressConsumer.accept(json);
+    }
+
+    private String escapeJson(String text) {
+        if (text == null) return "";
+        return text.replace("\\", "\\\\")
+                   .replace("\"", "\\\"")
+                   .replace("\n", "\\n")
+                   .replace("\r", "\\r")
+                   .replace("\t", "\\t");
+    }
+
+    private void saveLogToFile(StringBuilder logBuilder, String timeStr) {
         String logFileName = timeStr + "_backup_log.txt";
         String logFilePath = "./backup/" + logFileName;
         
         try (BufferedWriter writer = new BufferedWriter(
                 new OutputStreamWriter(new FileOutputStream(logFilePath), StandardCharsets.UTF_8))) {
-            writer.write(backupLogBuilder.toString());
+            writer.write(logBuilder.toString());
             log.info("备份日志已保存: {}", logFilePath);
         } catch (IOException e) {
             log.error("保存备份日志失败: {}", e.getMessage());

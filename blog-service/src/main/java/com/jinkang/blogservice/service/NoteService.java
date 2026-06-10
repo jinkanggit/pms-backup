@@ -18,7 +18,7 @@ public interface NoteService {
 
     NoteModel convertToArticle(Integer noteId);
 
-    void linkEvent(Integer noteId, Integer eventId);
+    void moveNote(Integer noteId, Integer folderId);
 
-    void unlinkEvent(Integer noteId, Integer eventId);
+    void sortNotes(java.util.List<Integer> noteIds);
 }
