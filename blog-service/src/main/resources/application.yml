@@ -1,62 +1,74 @@
+## Spring Boot 应用配置
 spring:
+  # 应用名称配置
   application:
-    name: blog
-  jackson:
-    date-format: yyyy-MM-dd HH:mm:ss
-    time-zone: GMT+8
+    name: blog                      # 应用名称，用于标识服务
 
+  # Jackson JSON序列化配置
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss  # 日期格式化格式
+    time-zone: GMT+8                  # 时区设置为东八区
+
+  # 文件上传配置
   servlet:
     multipart:
-      enabled: true
-      max-file-size: 10MB
-      max-request-size: 10MB
+      enabled: true                   # 是否启用文件上传
+      max-file-size: 10MB             # 单个文件最大大小
+      max-request-size: 10MB          # 请求最大大小
 
-
-
+  # 数据源配置（MySQL）
   datasource:
     url: jdbc:mysql://localhost:3306/personal_blog?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
-    username: root
-    password: Admin123
-    driver-class-name: com.mysql.cj.jdbc.Driver
+                                      # 数据库连接URL
+    username: root                    # 数据库用户名
+    password: Admin123                # 数据库密码
+    driver-class-name: com.mysql.cj.jdbc.Driver  # JDBC驱动类
 
+  # Spring MVC配置
   mvc:
     pathmatch:
-      matching-strategy: ant_path_matcher
+      matching-strategy: ant_path_matcher  # URL路径匹配策略
 
+  # JPA配置
   jpa:
-    show-sql: true
+    show-sql: true                    # 是否显示SQL语句
     hibernate:
-      ddl-auto: update
+      ddl-auto: update                # DDL生成策略：update表示自动更新表结构
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.MySQL8Dialect
+        dialect: org.hibernate.dialect.MySQL8Dialect  # Hibernate方言
 
+  # 激活的配置文件
   profiles:
-    active: dev
+    active: dev                       # 使用dev配置
 
+# 日志配置
 logging:
-  config: classpath:logback-spring-dev.xml
+  config: classpath:logback-spring-dev.xml  # 日志配置文件路径
 
+# 文件上传本地存储配置
 upload:
   local:
-    path: /tmp/personal-blog/uploadFile/
-    url: http://localhost:8080/blog/uploadFile/
+    path: /tmp/personal-blog/uploadFile/   # 本地文件存储路径
+    url: http://localhost:8080/blog/uploadFile/  # 访问URL前缀
 
-
+# 阿里云OSS配置
 oss:
-  endpoint: https://oss-cn-chengdu.aliyuncs.com
-  bucket-name: personal-blog-2024
-  access-key-id: your-access-key-id
-  access-key-secret: your-access-key-secret
+  endpoint: https://oss-cn-chengdu.aliyuncs.com  # OSS服务端点
+  bucket-name: personal-blog-2024                 # OSS Bucket名称
+  access-key-id: your-access-key-id               # AccessKey ID（需替换为实际值）
+  access-key-secret: your-access-key-secret       # AccessKey Secret（需替换为实际值）
 
+# RSS订阅配置
 rss:
   fetch:
-    default-interval-minutes: 60
-    connect-timeout-seconds: 15
-    read-timeout-seconds: 30
-    max-entries-per-feed: 200
+    default-interval-minutes: 60     # 默认抓取间隔（分钟）
+    connect-timeout-seconds: 15      # 连接超时时间（秒）
+    read-timeout-seconds: 30         # 读取超时时间（秒）
+    max-entries-per-feed: 200        # 每个Feed最大条目数
 
+# 服务器配置
 server:
-  port: 8080
+  port: 8080                         # 服务端口
   servlet:
-    context-path: /blog
+    context-path: /blog              # 应用上下文路径

@@ -4,16 +4,30 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import javax.validation.Valid;
 
-@JsonIgnoreProperties(
-        ignoreUnknown = true
-)
+/**
+ * 分页请求API封装类
+ * 用于封装分页查询请求，包含查询条件体和分页参数
+ *
+ * @param <T> 查询条件体类型
+ * @author Jinking
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class PageRequestApi<T> {
 
+    /**
+     * 查询条件体
+     */
     @Valid
     private T body = null;
 
+    /**
+     * 页码（从1开始）
+     */
     private Integer page = 1;
 
+    /**
+     * 每页大小
+     */
     private Integer size = 10;
 
     public PageRequestApi() {
@@ -23,6 +37,13 @@ public class PageRequestApi<T> {
         this.body = body;
     }
 
+    /**
+     * 创建PageRequestApi实例
+     *
+     * @param body 查询条件体
+     * @param <T>  查询条件类型
+     * @return PageRequestApi实例
+     */
     public static <T> PageRequestApi<T> instance(T body) {
         return new PageRequestApi(body);
     }
